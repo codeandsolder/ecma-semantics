@@ -1,3 +1,6 @@
+mod binary16;
+pub use binary16::{from_binary16, to_binary16};
+
 /// Convert an integer into the JavaScript Number domain. Precision loss above
 /// 2^53 is intentional here: JavaScript itself stores the value as IEEE-754 f64.
 #[expect(
@@ -33,6 +36,16 @@ pub const fn js_number_equal(left: f64, right: f64) -> bool {
     let left_bits = left.to_bits();
     let right_bits = right.to_bits();
     left_bits == right_bits || ((left_bits & ABS_MASK) == 0 && (right_bits & ABS_MASK) == 0)
+}
+
+// Round a retained integer significand using the next bit and the OR of
+// all remaining discarded bits. Shared by numeric format conversions.
+pub(crate) const fn round_significand(significand: u64, halfway: bool, sticky: bool) -> u64 {
+    if halfway && (sticky || significand & 1 != 0) {
+        significand + 1
+    } else {
+        significand
+    }
 }
 
 /// The engine-independent cases of ECMAScript `Number::exponentiate`.
@@ -188,6 +201,21 @@ pub fn to_int32(n: f64) -> i32 {
 #[must_use = "Use the clamped ECMAScript length"]
 pub fn to_length(n: f64) -> u64 {
     exact_u64(to_integer_or_infinity(n).clamp(0.0, 9_007_199_254_740_991.0)).unwrap_or_default()
+}
+
+/// `Uint8ClampedArray` conversion: clamp and round ties to even.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "Clamped nearest-even integer is in the u8 range"
+)]
+#[expect(clippy::cast_sign_loss, reason = "The clamped value is nonnegative")]
+#[must_use = "Use the clamped byte"]
+pub fn to_uint8_clamp(value: f64) -> u8 {
+    if value.is_nan() {
+        0
+    } else {
+        value.clamp(0.0, 255.0).round_ties_even() as u8
+    }
 }
 
 /// Convert a complete `StringNumericLiteral`, not a prefix or source token.
@@ -447,10 +475,7 @@ fn nondecimal_number(digits: &str, radix: u32) -> f64 {
     if count > 1024 {
         return f64::INFINITY;
     }
-    let mut significand = leading >> 1;
-    if leading & 1 != 0 && (sticky || significand & 1 != 0) {
-        significand += 1;
-    }
+    let significand = round_significand(leading >> 1, leading & 1 != 0, sticky);
     js_number_from_u64(significand) * 2.0_f64.powi(i32::try_from(count - 53).unwrap_or_default())
 }
 

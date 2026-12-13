@@ -12,7 +12,8 @@ object coercion hooks, execute JavaScript, or establish that a builtin is pristi
   and well-formed conversion. No dependencies.
 - `ecma-semantics`: exact primitive arithmetic and bitwise operations,
   coercions, equality/ordering, BigInt operations, complete and prefix number parsing,
-  property-key classification, selected String intrinsics, URI-component
+  property-key classification, exact Math operations, direct binary16 conversion,
+  streaming exact sumPrecise, selected String intrinsics, URI-component
   decoding and JSON string quoting. Exponentiation and implementation-dependent
   numeric parsing share explicitly selected portable/native backends. Unknown results,
   JavaScript exceptions and resource limits are distinct.
@@ -28,8 +29,8 @@ boxing, heap storage and source rewriting belong to the consumer.
 
 The API is experimental. This is the initial foundation, not a complete
 ECMAScript standard library: Unicode data/case/normalization, broader String and
-Math builtins, nondecimal formatting, binary16/typed-array
-conversions, exact summation, versioned engine math and end-to-end conformance
+Math builtins, nondecimal formatting, remaining typed-array
+conversions, versioned engine math and end-to-end conformance
 remain work items. Resource limits currently bound primitive binary/unary
 evaluation and BigInt parsing; standalone conversion and string functions are
 low-level algorithms for inputs already admitted by the caller.
