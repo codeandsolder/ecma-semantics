@@ -1,3 +1,4 @@
+use ecma_semantics::{BinaryOp, Limits, Primitive, Value, binary};
 use ecma_semantics::{
     Eval, EvalError, MathBackend, Native, Portable,
     math::{ApproxUnary as U, Approximate},
@@ -143,7 +144,6 @@ fn caller_profile_controls_only_implementation_approximated_results() {
             .map(f64::to_bits),
         Ok(1.0_f64.to_bits())
     );
-    use ecma_semantics::{BinaryOp, Limits, Primitive, Value, binary};
     let power = binary(
         BinaryOp::Power,
         Primitive::Number(2.0),
