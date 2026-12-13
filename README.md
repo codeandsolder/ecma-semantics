@@ -12,24 +12,28 @@ object coercion hooks, execute JavaScript, or establish that a builtin is pristi
   and well-formed conversion. No dependencies.
 - `ecma-semantics`: exact primitive arithmetic and bitwise operations,
   coercions, equality/ordering, BigInt operations, complete and prefix number parsing,
-  property-key classification, selected String intrinsics, URI-component
-  decoding and JSON string quoting. Exponentiation and implementation-dependent
+  property-key classification, exact Math operations, direct binary16 conversion,
+  streaming exact sumPrecise, selected String intrinsics, URI-component
+  decoding and JSON string quoting. Implementation-dependent Math operations and
   numeric parsing share explicitly selected portable/native backends. Unknown results,
   JavaScript exceptions and resource limits are distinct.
 
-The portable backend does not guess ordinary finite exponentiation results. For
+The portable backend does not guess implementation-approximated Math results.
+Exact exceptional results, including the prescribed signed-zero cases, are
+resolved before an approximation hook is called. For
 long decimals it compares the spec-permitted binary64 rounding alternatives
 and proves a value whenever they agree; nonstandard-radix parseInt can require
 a concrete backend. Native selects nearest-even parsing, including arbitrary
-radices, and host powf; it is not a fingerprint of a specific JavaScript engine.
+radices, and host transcendental functions; it is not a fingerprint of a specific
+JavaScript engine.
 Consumers may implement MathBackend for a pinned engine profile. Symbol handles
 are scoped to the caller's identity domain. Object ToPrimitive, getters, proxies,
 boxing, heap storage and source rewriting belong to the consumer.
 
 The API is experimental. This is the initial foundation, not a complete
-ECMAScript standard library: Unicode data/case/normalization, broader String and
-Math builtins, nondecimal formatting, binary16/typed-array
-conversions, exact summation, versioned engine math and end-to-end conformance
+ECMAScript standard library: Unicode data/case/normalization, broader String builtins,
+nondecimal formatting, remaining typed-array
+conversions, versioned engine math and end-to-end conformance
 remain work items. Resource limits currently bound primitive binary/unary
 evaluation and BigInt parsing; standalone conversion and string functions are
 low-level algorithms for inputs already admitted by the caller.

@@ -7,3 +7,5 @@ pub use num_bigint::BigInt;
 pub use primitive::*;
 
 pub mod string;
+
+pub mod math;

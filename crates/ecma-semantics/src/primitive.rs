@@ -110,9 +110,12 @@ impl Limits {
 /// No global engine setting is used. Decimal and radix inputs supplied to
 /// these methods are syntactically validated by the conversion layer.
 pub trait MathBackend {
+    /// Approximate an operation after its specification-defined exact cases
+    /// have been resolved by the Math dispatcher.
+    ///
     /// # Errors
-    /// Returns an implementation-dependent result when this backend cannot establish an exact value.
-    fn pow(&self, base: f64, exponent: f64) -> Eval<f64>;
+    /// Returns an implementation-dependent result when no approximation profile is selected.
+    fn approximate(&self, operation: crate::math::Approximate<'_>) -> Eval<f64>;
 
     /// Convert a validated decimal literal or integer prefix.
     /// # Errors
@@ -128,8 +131,8 @@ pub trait MathBackend {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Portable;
 impl MathBackend for Portable {
-    fn pow(&self, base: f64, exponent: f64) -> Eval<f64> {
-        number::js_number_exponentiate(base, exponent).ok_or(EvalError::ImplementationDependent)
+    fn approximate(&self, _: crate::math::Approximate<'_>) -> Eval<f64> {
+        Err(EvalError::ImplementationDependent)
     }
 
     fn decimal(&self, literal: &str, rounding: number::DecimalRounding) -> Eval<f64> {
@@ -149,8 +152,8 @@ impl MathBackend for Portable {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Native;
 impl MathBackend for Native {
-    fn pow(&self, base: f64, exponent: f64) -> Eval<f64> {
-        Ok(number::js_number_exponentiate(base, exponent).unwrap_or_else(|| base.powf(exponent)))
+    fn approximate(&self, operation: crate::math::Approximate<'_>) -> Eval<f64> {
+        Ok(operation.native())
     }
 
     fn decimal(&self, literal: &str, _: number::DecimalRounding) -> Eval<f64> {
@@ -520,7 +523,7 @@ pub fn binary(
         O::Multiply => a * b,
         O::Divide => a / b,
         O::Remainder => a % b,
-        O::Power => backend.pow(a, b)?,
+        O::Power => crate::math::Approximate::Pow(a, b).eval(backend)?,
         O::Shl => f64::from(number::to_int32(a).wrapping_shl(number::to_uint32(b) & 31)),
         O::Shr => f64::from(number::to_int32(a) >> (number::to_uint32(b) & 31)),
         O::UnsignedShr => f64::from(number::to_uint32(a) >> (number::to_uint32(b) & 31)),
