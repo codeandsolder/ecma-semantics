@@ -210,7 +210,7 @@ impl<'a> JsStr<'a> {
         Some(first)
     }
 
-    /// Slice by UTF-16 units. Out-of-bounds ranges return None.
+    /// Slice by UTF-16 units. Out-of-bounds ranges return `None`.
     #[must_use = "Use the lossless slice when the range is valid"]
     pub fn slice(self, range: Range<usize>) -> Option<JsString> {
         let count = range.end.checked_sub(range.start)?;

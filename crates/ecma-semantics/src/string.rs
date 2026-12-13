@@ -61,7 +61,7 @@ pub fn from_char_code(numbers: impl IntoIterator<Item = f64>) -> JsString {
     }))
 }
 
-/// JSON QuoteJSONString. Unlike a Rust JSON serializer, preserve lone
+/// JSON `QuoteJSONString`. Unlike a Rust JSON serializer, preserve lone
 /// surrogates as escaped code units rather than discarding or replacing them.
 #[must_use = "Use the escaped JSON string literal"]
 pub fn quote_json(text: JsStr<'_>) -> String {
@@ -94,7 +94,7 @@ pub fn quote_json(text: JsStr<'_>) -> String {
 /// Decode percent escapes as UTF-8 while preserving any unescaped lone
 /// surrogates. Percent-encoded surrogate code points are invalid UTF-8.
 /// # Errors
-/// Returns a URIError for malformed escapes or invalid UTF-8.
+/// Returns a `URIError` for malformed escapes or invalid UTF-8.
 pub fn decode_uri_component(text: JsStr<'_>) -> Eval<JsString> {
     let mut builder = ecma_string::Builder::new();
     let mut points = text.code_points().peekable();

@@ -33,7 +33,7 @@ pub enum Value {
 
 impl Value {
     #[must_use = "Use the borrowed primitive without cloning"]
-    pub fn borrow(&self) -> Primitive<'_> {
+    pub const fn borrow(&self) -> Primitive<'_> {
         match self {
             Self::Undefined => Primitive::Undefined,
             Self::Null => Primitive::Null,
@@ -47,6 +47,10 @@ impl Value {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[expect(
+    clippy::enum_variant_names,
+    reason = "Variants name the standard ECMAScript exception classes"
+)]
 pub enum JsError {
     TypeError,
     RangeError,
@@ -65,7 +69,7 @@ pub enum EvalError {
 
 pub type Eval<T> = Result<T, EvalError>;
 
-/// Embedders select limits. Resource exhaustion is not a JS RangeError.
+/// Embedders select limits. Resource exhaustion is not a JS `RangeError`.
 #[derive(Debug, Clone, Copy)]
 pub struct Limits {
     pub max_bigint_bits: u64,
@@ -138,9 +142,9 @@ impl Primitive<'_> {
         }
     }
 
-    /// Abstract ToNumber rejects BigInt. The Number constructor does not.
+    /// Abstract `ToNumber` rejects `BigInt`. The Number constructor does not.
     /// # Errors
-    /// Returns a TypeError for a BigInt or Symbol operand.
+    /// Returns a `TypeError` for a `BigInt` or Symbol operand.
     pub fn to_number(self) -> Eval<f64> {
         Ok(match self {
             Self::Undefined => f64::NAN,
@@ -153,20 +157,22 @@ impl Primitive<'_> {
     }
 
     /// # Errors
-    /// Returns a TypeError for a Symbol operand.
+    /// Returns a `TypeError` for a Symbol operand.
     pub fn number_constructor(self) -> Eval<f64> {
         if let Self::BigInt(value) = self {
-            return Ok(value.to_f64().unwrap_or(if value.is_negative() {
-                f64::NEG_INFINITY
-            } else {
-                f64::INFINITY
+            return Ok(value.to_f64().unwrap_or_else(|| {
+                if value.is_negative() {
+                    f64::NEG_INFINITY
+                } else {
+                    f64::INFINITY
+                }
             }));
         }
         self.to_number()
     }
 
     /// # Errors
-    /// Returns a TypeError for a Symbol operand; the String constructor's descriptive-symbol operation is separate.
+    /// Returns a `TypeError` for a Symbol operand; the String constructor's descriptive-symbol operation is separate.
     pub fn to_string(self) -> Eval<JsString> {
         Ok(match self {
             Self::Undefined => JsString::from("undefined"),
@@ -262,10 +268,10 @@ fn bigint_number_order(integer: &BigInt, number: f64) -> Option<Ordering> {
     })
 }
 
-/// StringToBigInt. Invalid grammar is represented as None, not zero.
-/// A separate bound prevents untrusted input from allocating an unbounded BigInt.
+/// `StringToBigInt`. Invalid grammar is represented as `None`, not zero.
+/// A separate bound prevents untrusted input from allocating an unbounded `BigInt`.
 /// # Errors
-/// Returns a resource-limit failure if the input or result exceeds caller limits; invalid syntax returns Ok(None).
+/// Returns a resource-limit failure if the input or result exceeds caller limits; invalid syntax returns `Ok(None)`.
 pub fn string_to_bigint(text: JsStr<'_>, limits: Limits) -> Eval<Option<BigInt>> {
     if text.len_utf16() > limits.max_string_units {
         return Err(EvalError::ResourceLimit);
@@ -310,7 +316,7 @@ pub fn string_to_bigint(text: JsStr<'_>, limits: Limits) -> Eval<Option<BigInt>>
 }
 
 /// # Errors
-/// Returns a resource-limit failure when parsing a StringToBigInt operand exceeds the supplied limits.
+/// Returns a resource-limit failure when parsing a `StringToBigInt` operand exceeds the supplied limits.
 pub fn abstract_equal(left: Primitive<'_>, right: Primitive<'_>, limits: Limits) -> Eval<bool> {
     use Primitive as P;
     Ok(match (left, right) {
@@ -331,10 +337,10 @@ pub fn abstract_equal(left: Primitive<'_>, right: Primitive<'_>, limits: Limits)
     })
 }
 
-/// IsLessThan after ToPrimitive. None is the ECMAScript unordered result,
-/// e.g. NaN or invalid StringToBigInt, not missing analysis evidence.
+/// `IsLessThan` after `ToPrimitive`. `None` is the ECMAScript unordered result,
+/// e.g. NaN or invalid `StringToBigInt`, not missing analysis evidence.
 /// # Errors
-/// Returns a TypeError for invalid numeric coercion (such as Symbol), or a resource-limit failure in StringToBigInt.
+/// Returns a `TypeError` for invalid numeric coercion (such as Symbol), or a resource-limit failure in `StringToBigInt`.
 pub fn compare(
     left: Primitive<'_>,
     right: Primitive<'_>,

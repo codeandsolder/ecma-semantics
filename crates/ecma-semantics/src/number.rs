@@ -138,99 +138,8 @@ pub fn exact_usize(value: f64) -> Option<usize> {
     usize::try_from(exact_u64(value)?).ok()
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{
-        exact_i64, exact_u32, exact_u64, exact_usize, js_number_equal, js_number_exponentiate,
-    };
-
-    #[test]
-    fn js_number_equality_preserves_signed_zero_and_nan_rules() {
-        assert!(js_number_equal(-0.0, 0.0));
-        assert!(js_number_equal(f64::INFINITY, f64::INFINITY));
-        assert!(!js_number_equal(f64::INFINITY, f64::NEG_INFINITY));
-        assert!(!js_number_equal(f64::NAN, f64::NAN));
-        assert!(!js_number_equal(
-            f64::from_bits(0x7ff8_0000_0000_0001),
-            f64::from_bits(0x7ff8_0000_0000_0001)
-        ));
-        assert!(js_number_equal(42.0, 42.0));
-        assert!(!js_number_equal(42.0, 42.000_000_000_000_01));
-    }
-
-    #[test]
-    fn exponentiation_preserves_ecmascript_exceptional_values() {
-        let cases = [
-            (1.0, f64::NAN, f64::NAN),
-            (-1.0, f64::INFINITY, f64::NAN),
-            (1.0, f64::NEG_INFINITY, f64::NAN),
-            (0.0, f64::NAN, f64::NAN),
-            (f64::NAN, -0.0, 1.0),
-            (f64::NAN, 2.0, f64::NAN),
-            (-0.0, 3.0, -0.0),
-            (-0.0, -3.0, f64::NEG_INFINITY),
-            (-0.0, 2.0, 0.0),
-            (-0.0, -2.0, f64::INFINITY),
-            (-0.0, f64::NEG_INFINITY, f64::INFINITY),
-            (0.0, -0.5, f64::INFINITY),
-            (f64::NEG_INFINITY, 3.0, f64::NEG_INFINITY),
-            (f64::NEG_INFINITY, -3.0, -0.0),
-            (f64::NEG_INFINITY, 2.0, f64::INFINITY),
-            (f64::NEG_INFINITY, -2.0, 0.0),
-            (f64::NEG_INFINITY, f64::INFINITY, f64::INFINITY),
-            (f64::INFINITY, -0.5, 0.0),
-            (-0.0, 9_007_199_254_740_991.0, -0.0),
-            (-0.0, 9_007_199_254_740_992.0, 0.0),
-            (2.0, f64::INFINITY, f64::INFINITY),
-            (2.0, f64::NEG_INFINITY, 0.0),
-            (0.5, f64::INFINITY, 0.0),
-            (0.5, f64::NEG_INFINITY, f64::INFINITY),
-            (-2.0, 0.5, f64::NAN),
-        ];
-        for (base, exponent, expected) in cases {
-            assert!(
-                js_number_exponentiate(base, exponent).is_some_and(|actual| {
-                    if expected.is_nan() {
-                        actual.is_nan()
-                    } else {
-                        actual.to_bits() == expected.to_bits()
-                    }
-                }),
-                "{base:?} ** {exponent:?} must yield {expected:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn exponentiation_does_not_guess_implementation_approximated_values() {
-        for (base, exponent) in [(2.0, 1.5), (-2.0, 3.0), (1.0, 2.0), (2.0, 1.0), (0.5, -2.0)] {
-            assert!(js_number_exponentiate(base, exponent).is_none());
-        }
-    }
-
-    #[test]
-    fn exact_unsigned_conversions_reject_fractional_and_out_of_range_values() {
-        assert_eq!(exact_u64(42.0), Some(42));
-        assert_eq!(exact_u64(42.5), None);
-        assert_eq!(exact_u64(-1.0), None);
-        assert_eq!(exact_u64(18_446_744_073_709_551_616.0), None);
-        assert_eq!(exact_u32(4_294_967_295.0), Some(u32::MAX));
-        assert_eq!(exact_u32(4_294_967_296.0), None);
-        assert_eq!(exact_usize(7.0), Some(7));
-    }
-
-    #[test]
-    fn exact_signed_conversion_handles_i64_min_without_saturation() {
-        assert_eq!(exact_i64(-9_223_372_036_854_775_808.0), Some(i64::MIN));
-        assert_eq!(exact_i64(9_223_372_036_854_775_808.0), None);
-        assert_eq!(exact_i64(-42.0), Some(-42));
-        assert_eq!(exact_i64(-42.5), None);
-        assert_eq!(exact_i64(f64::NAN), None);
-    }
-}
-
 /// ECMAScript whitespace, including line terminators. Not Rust's Unicode
-/// White_Space property (which includes U+0085 and excludes U+FEFF).
+/// `White_Space` property (which includes U+0085 and excludes U+FEFF).
 #[must_use = "Use the ECMAScript whitespace classification"]
 pub const fn is_js_whitespace(c: char) -> bool {
     matches!(c, '\u{0009}'..='\u{000d}' | ' ' | '\u{00a0}' | '\u{1680}' |
@@ -238,7 +147,7 @@ pub const fn is_js_whitespace(c: char) -> bool {
         '\u{205f}' | '\u{3000}' | '\u{feff}')
 }
 
-/// ToIntegerOrInfinity collapses NaN and both zeros to the mathematical zero.
+/// `ToIntegerOrInfinity` collapses NaN and both zeros to the mathematical zero.
 #[must_use = "Use the converted mathematical integer or infinity"]
 pub const fn to_integer_or_infinity(n: f64) -> f64 {
     if n.is_nan() || n == 0.0 {
@@ -248,7 +157,7 @@ pub const fn to_integer_or_infinity(n: f64) -> f64 {
     }
 }
 
-/// ToUint32, including finite values too large for any Rust integer cast.
+/// `ToUint32`, including finite values too large for any Rust integer cast.
 #[expect(
     clippy::cast_possible_truncation,
     reason = "The truncated remainder is an integral value in the u32 range"
@@ -280,7 +189,7 @@ pub fn to_length(n: f64) -> u64 {
     exact_u64(to_integer_or_infinity(n).clamp(0.0, 9_007_199_254_740_991.0)).unwrap_or_default()
 }
 
-/// StringNumericLiteral, not parseFloat or source-literal grammar.
+/// `StringNumericLiteral`, not `parseFloat` or source-literal grammar.
 /// Invalid text is a known NaN, including lone surrogates.
 #[must_use = "Use the converted Number including NaN"]
 pub fn string_to_number(text: crate::JsStr<'_>) -> f64 {
@@ -404,7 +313,7 @@ pub fn canonical_array_index(key: crate::JsStr<'_>) -> Option<u32> {
     }
 }
 
-/// CanonicalNumericIndexString is different from an array index. It includes
+/// `CanonicalNumericIndexString` is different from an array index. It includes
 /// "-0", NaN and infinities, whose validity is decided by the typed array.
 #[must_use = "Use the canonical numeric index including signed zero and NaN"]
 pub fn canonical_numeric_index(key: crate::JsStr<'_>) -> Option<f64> {
@@ -414,4 +323,95 @@ pub fn canonical_numeric_index(key: crate::JsStr<'_>) -> Option<f64> {
     }
     let number = string_to_number(key);
     (number_to_string(number) == text).then_some(number)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        exact_i64, exact_u32, exact_u64, exact_usize, js_number_equal, js_number_exponentiate,
+    };
+
+    #[test]
+    fn js_number_equality_preserves_signed_zero_and_nan_rules() {
+        assert!(js_number_equal(-0.0, 0.0));
+        assert!(js_number_equal(f64::INFINITY, f64::INFINITY));
+        assert!(!js_number_equal(f64::INFINITY, f64::NEG_INFINITY));
+        assert!(!js_number_equal(f64::NAN, f64::NAN));
+        assert!(!js_number_equal(
+            f64::from_bits(0x7ff8_0000_0000_0001),
+            f64::from_bits(0x7ff8_0000_0000_0001)
+        ));
+        assert!(js_number_equal(42.0, 42.0));
+        assert!(!js_number_equal(42.0, 42.000_000_000_000_01));
+    }
+
+    #[test]
+    fn exponentiation_preserves_ecmascript_exceptional_values() {
+        let cases = [
+            (1.0, f64::NAN, f64::NAN),
+            (-1.0, f64::INFINITY, f64::NAN),
+            (1.0, f64::NEG_INFINITY, f64::NAN),
+            (0.0, f64::NAN, f64::NAN),
+            (f64::NAN, -0.0, 1.0),
+            (f64::NAN, 2.0, f64::NAN),
+            (-0.0, 3.0, -0.0),
+            (-0.0, -3.0, f64::NEG_INFINITY),
+            (-0.0, 2.0, 0.0),
+            (-0.0, -2.0, f64::INFINITY),
+            (-0.0, f64::NEG_INFINITY, f64::INFINITY),
+            (0.0, -0.5, f64::INFINITY),
+            (f64::NEG_INFINITY, 3.0, f64::NEG_INFINITY),
+            (f64::NEG_INFINITY, -3.0, -0.0),
+            (f64::NEG_INFINITY, 2.0, f64::INFINITY),
+            (f64::NEG_INFINITY, -2.0, 0.0),
+            (f64::NEG_INFINITY, f64::INFINITY, f64::INFINITY),
+            (f64::INFINITY, -0.5, 0.0),
+            (-0.0, 9_007_199_254_740_991.0, -0.0),
+            (-0.0, 9_007_199_254_740_992.0, 0.0),
+            (2.0, f64::INFINITY, f64::INFINITY),
+            (2.0, f64::NEG_INFINITY, 0.0),
+            (0.5, f64::INFINITY, 0.0),
+            (0.5, f64::NEG_INFINITY, f64::INFINITY),
+            (-2.0, 0.5, f64::NAN),
+        ];
+        for (base, exponent, expected) in cases {
+            assert!(
+                js_number_exponentiate(base, exponent).is_some_and(|actual| {
+                    if expected.is_nan() {
+                        actual.is_nan()
+                    } else {
+                        actual.to_bits() == expected.to_bits()
+                    }
+                }),
+                "{base:?} ** {exponent:?} must yield {expected:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn exponentiation_does_not_guess_implementation_approximated_values() {
+        for (base, exponent) in [(2.0, 1.5), (-2.0, 3.0), (1.0, 2.0), (2.0, 1.0), (0.5, -2.0)] {
+            assert!(js_number_exponentiate(base, exponent).is_none());
+        }
+    }
+
+    #[test]
+    fn exact_unsigned_conversions_reject_fractional_and_out_of_range_values() {
+        assert_eq!(exact_u64(42.0), Some(42));
+        assert_eq!(exact_u64(42.5), None);
+        assert_eq!(exact_u64(-1.0), None);
+        assert_eq!(exact_u64(18_446_744_073_709_551_616.0), None);
+        assert_eq!(exact_u32(4_294_967_295.0), Some(u32::MAX));
+        assert_eq!(exact_u32(4_294_967_296.0), None);
+        assert_eq!(exact_usize(7.0), Some(7));
+    }
+
+    #[test]
+    fn exact_signed_conversion_handles_i64_min_without_saturation() {
+        assert_eq!(exact_i64(-9_223_372_036_854_775_808.0), Some(i64::MIN));
+        assert_eq!(exact_i64(9_223_372_036_854_775_808.0), None);
+        assert_eq!(exact_i64(-42.0), Some(-42));
+        assert_eq!(exact_i64(-42.5), None);
+        assert_eq!(exact_i64(f64::NAN), None);
+    }
 }
