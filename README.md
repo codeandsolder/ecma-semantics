@@ -11,20 +11,24 @@ object coercion hooks, execute JavaScript, or establish that a builtin is pristi
   UTF-16 length, indexing, slicing, iteration, comparison, search, concatenation
   and well-formed conversion. No dependencies.
 - `ecma-semantics`: exact primitive arithmetic and bitwise operations,
-  coercions, equality/ordering, BigInt operations, decimal number conversion,
+  coercions, equality/ordering, BigInt operations, complete and prefix number parsing,
   property-key classification, selected String intrinsics, URI-component
-  decoding and JSON string quoting. Number exponentiation has explicitly
-  selected portable/native backends. Unknown implementation-dependent results,
+  decoding and JSON string quoting. Exponentiation and implementation-dependent
+  numeric parsing share explicitly selected portable/native backends. Unknown results,
   JavaScript exceptions and resource limits are distinct.
 
-The portable backend does not guess ordinary finite exponentiation results.
+The portable backend does not guess ordinary finite exponentiation results. For
+long decimals it compares the spec-permitted binary64 rounding alternatives
+and proves a value whenever they agree; nonstandard-radix parseInt can require
+a concrete backend. Native selects nearest-even parsing, including arbitrary
+radices, and host powf; it is not a fingerprint of a specific JavaScript engine.
 Consumers may implement MathBackend for a pinned engine profile. Symbol handles
 are scoped to the caller's identity domain. Object ToPrimitive, getters, proxies,
 boxing, heap storage and source rewriting belong to the consumer.
 
 The API is experimental. This is the initial foundation, not a complete
 ECMAScript standard library: Unicode data/case/normalization, broader String and
-Math builtins, parseInt/parseFloat, nondecimal formatting, binary16/typed-array
+Math builtins, nondecimal formatting, binary16/typed-array
 conversions, exact summation, versioned engine math and end-to-end conformance
 remain work items. Resource limits currently bound primitive binary/unary
 evaluation and BigInt parsing; standalone conversion and string functions are
