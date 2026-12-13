@@ -333,7 +333,7 @@ impl<'a> UnitPattern<'a> {
     }
 }
 
-/// Search a caller-cached UTF-16 snapshot with the same algorithm as JsStr.
+/// Search a caller-cached UTF-16 snapshot with the same algorithm as `JsStr`.
 #[must_use = "Use the UTF-16 match position"]
 pub fn find_units(haystack: &[u16], needle: &[u16], start: usize) -> Option<usize> {
     let start = start.min(haystack.len());
@@ -347,7 +347,7 @@ pub fn find_units(haystack: &[u16], needle: &[u16], start: usize) -> Option<usiz
 }
 
 /// Split on a primitive string separator, including surrogate halves and
-/// an empty separator. The limit is the already-coerced ToUint32 limit.
+/// an empty separator. The limit is the already-coerced `ToUint32` limit.
 #[must_use = "Use the split JavaScript strings"]
 pub fn split(text: JsStr<'_>, separator: JsStr<'_>, limit: u32) -> Vec<JsString> {
     let limit = usize::try_from(limit).unwrap_or(usize::MAX);
