@@ -248,6 +248,9 @@ fn bigint_number_order(integer: &BigInt, number: f64) -> Option<Ordering> {
 /// StringToBigInt. Invalid grammar is represented as None, not zero.
 /// A separate bound prevents untrusted input from allocating an unbounded BigInt.
 pub fn string_to_bigint(text: JsStr<'_>, limits: Limits) -> Eval<Option<BigInt>> {
+    if text.len_utf16() > limits.max_string_units {
+        return Err(EvalError::ResourceLimit);
+    }
     let Some(text) = text.as_utf8() else {
         return Ok(None);
     };
@@ -348,6 +351,36 @@ pub enum BinaryOp {
     Le,
     Gt,
     Ge,
+}
+
+impl BinaryOp {
+    /// Map an operator token at the parser boundary. Logical short-circuiting
+    /// and reference operations must be evaluated by the caller.
+    pub fn from_token(token: &str) -> Option<Self> {
+        Some(match token {
+            "+" => Self::Add,
+            "-" => Self::Subtract,
+            "*" => Self::Multiply,
+            "/" => Self::Divide,
+            "%" => Self::Remainder,
+            "**" => Self::Power,
+            "<<" => Self::Shl,
+            ">>" => Self::Shr,
+            ">>>" => Self::UnsignedShr,
+            "&" => Self::And,
+            "|" => Self::Or,
+            "^" => Self::Xor,
+            "===" => Self::StrictEq,
+            "!==" => Self::StrictNe,
+            "==" => Self::Eq,
+            "!=" => Self::Ne,
+            "<" => Self::Lt,
+            "<=" => Self::Le,
+            ">" => Self::Gt,
+            ">=" => Self::Ge,
+            _ => return None,
+        })
+    }
 }
 
 pub fn binary(
@@ -500,6 +533,22 @@ pub enum UnaryOp {
     Not,
     Void,
     Typeof,
+}
+
+impl UnaryOp {
+    /// Map an operator token at the parser boundary. Logical short-circuiting
+    /// and reference operations must be evaluated by the caller.
+    pub fn from_token(token: &str) -> Option<Self> {
+        Some(match token {
+            "+" => Self::Plus,
+            "-" => Self::Minus,
+            "~" => Self::BitNot,
+            "!" => Self::Not,
+            "void" => Self::Void,
+            "typeof" => Self::Typeof,
+            _ => return None,
+        })
+    }
 }
 
 pub fn unary(op: UnaryOp, value: Primitive<'_>, limits: Limits) -> Eval<Value> {
