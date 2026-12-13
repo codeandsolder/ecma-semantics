@@ -55,3 +55,18 @@ Use the workspace's pinned Rust nightly, `cargo fmt --all -- --check` and
 workflow. Test against UTF-16 reference sequences and ECMAScript/Test262
 behavior; profile workloads before changing representations or adopting
 engine-specific approximations.
+
+For a bit-exact differential measurement against a local Node/V8 executable
+with `Math.f16round`, run:
+
+```sh
+cargo test --locked -p ecma-semantics --test node_math -- --ignored --nocapture
+```
+
+Shared CI also runs this differential suite with a pinned Node release.
+The deterministic corpus covers binary64 boundaries and sampled bit patterns,
+including values densely sampled in bounded transcendental domains. A mismatch
+in a portable result is a test failure; native approximation discrepancies are
+reported per operation, not treated as failures. NaNs are compared by category,
+while signed zero and every other result retain their exact bits. This is an
+engine comparison, not a proof of universal or bit-exact native conformance.
