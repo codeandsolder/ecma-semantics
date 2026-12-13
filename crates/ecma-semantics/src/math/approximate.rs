@@ -26,33 +26,36 @@ pub enum ApproxUnary {
 
 impl ApproxUnary {
     fn exact(self, value: f64) -> Option<f64> {
-        use ApproxUnary as O;
         if value.is_nan() {
             return Some(value);
         }
         let zero = value == 0.0;
         let infinite = value.is_infinite();
         match self {
-            O::Acos | O::Asin | O::Atanh if value.abs() > 1.0 => Some(f64::NAN),
-            O::Acos | O::Acosh | O::Log | O::Log2 | O::Log10 if equal(value, 1.0) => Some(0.0),
-            O::Acosh if value < 1.0 => Some(f64::NAN),
-            O::Acosh if infinite => Some(value),
-            O::Asin | O::Atan | O::Atanh | O::Sin | O::Tan | O::Tanh if zero => Some(value),
-            O::Atanh if equal(value.abs(), 1.0) => Some(f64::INFINITY.copysign(value)),
-            O::Asinh | O::Cbrt | O::Sinh if zero || infinite => Some(value),
-            O::Cos | O::Sin | O::Tan if infinite => Some(f64::NAN),
-            O::Cos | O::Cosh | O::Exp if zero => Some(1.0),
-            O::Cosh if infinite => Some(f64::INFINITY),
-            O::Exp if infinite => Some(if value.is_sign_positive() { value } else { 0.0 }),
-            O::Expm1 if zero || equal(value, f64::INFINITY) => Some(value),
-            O::Expm1 if infinite => Some(-1.0),
-            O::Log | O::Log2 | O::Log10 if zero => Some(f64::NEG_INFINITY),
-            O::Log | O::Log2 | O::Log10 if value < 0.0 => Some(f64::NAN),
-            O::Log | O::Log2 | O::Log10 if infinite => Some(value),
-            O::Log1p if equal(value, -1.0) => Some(f64::NEG_INFINITY),
-            O::Log1p if value < -1.0 => Some(f64::NAN),
-            O::Log1p if zero || infinite => Some(value),
-            O::Tanh if infinite => Some(1.0_f64.copysign(value)),
+            Self::Acos | Self::Asin | Self::Atanh if value.abs() > 1.0 => Some(f64::NAN),
+            Self::Acos | Self::Acosh | Self::Log | Self::Log2 | Self::Log10
+                if equal(value, 1.0) =>
+            {
+                Some(0.0)
+            }
+            Self::Acosh if value < 1.0 => Some(f64::NAN),
+            Self::Log | Self::Log2 | Self::Log10 if zero => Some(f64::NEG_INFINITY),
+            Self::Log | Self::Log2 | Self::Log10 if value < 0.0 => Some(f64::NAN),
+            Self::Acosh | Self::Log | Self::Log2 | Self::Log10 if infinite => Some(value),
+            Self::Log1p if equal(value, -1.0) => Some(f64::NEG_INFINITY),
+            Self::Log1p if value < -1.0 => Some(f64::NAN),
+            Self::Asinh | Self::Cbrt | Self::Sinh | Self::Log1p if zero || infinite => Some(value),
+            Self::Asin | Self::Atan | Self::Atanh | Self::Sin | Self::Tan | Self::Tanh if zero => {
+                Some(value)
+            }
+            Self::Atanh if equal(value.abs(), 1.0) => Some(f64::INFINITY.copysign(value)),
+            Self::Cos | Self::Sin | Self::Tan if infinite => Some(f64::NAN),
+            Self::Cos | Self::Cosh | Self::Exp if zero => Some(1.0),
+            Self::Cosh if infinite => Some(f64::INFINITY),
+            Self::Exp if infinite => Some(if value.is_sign_positive() { value } else { 0.0 }),
+            Self::Expm1 if zero || equal(value, f64::INFINITY) => Some(value),
+            Self::Expm1 if infinite => Some(-1.0),
+            Self::Tanh if infinite => Some(1.0_f64.copysign(value)),
             _ => None,
         }
     }
@@ -155,7 +158,7 @@ fn native_hypot(values: &[f64]) -> f64 {
             let mut compensation = 0.0;
             for value in values {
                 let normalized = value / scale;
-                let term = normalized * normalized - compensation;
+                let term = normalized.mul_add(normalized, -compensation);
                 let next = sum + term;
                 compensation = (next - sum) - term;
                 sum = next;

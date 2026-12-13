@@ -210,7 +210,7 @@ pub fn to_length(n: f64) -> u64 {
 )]
 #[expect(clippy::cast_sign_loss, reason = "The clamped value is nonnegative")]
 #[must_use = "Use the clamped byte"]
-pub fn to_uint8_clamp(value: f64) -> u8 {
+pub const fn to_uint8_clamp(value: f64) -> u8 {
     if value.is_nan() {
         0
     } else {
