@@ -14,5 +14,10 @@ jobs:
     uses: codeandsolder/ci-workflows/.github/workflows/rust-sccache.yml@65d1c3141a3e46dbd0c50eaabea0de59eca580bc # ci-release
     with:
       rust-components: "rustfmt clippy"
+      node-version: "26.13.1"
       strict-suites: '[{"name":"workspace"}]'
-      test-suites: '[{"name":"workspace","cargo":["--locked","--workspace"],"doctests":["--locked","--workspace"]}]'
+      test-suites: |
+        [
+          {"name":"workspace","cargo":["--locked","--workspace"],"doctests":["--locked","--workspace"]},
+          {"name":"node-math","cargo":["--locked","-p","ecma-semantics","--test","node_math"],"nextest":["--run-ignored","only","--no-capture"]}
+        ]

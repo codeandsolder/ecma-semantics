@@ -63,6 +63,7 @@ with `Math.f16round`, run:
 cargo test --locked -p ecma-semantics --test node_math -- --ignored --nocapture
 ```
 
+Shared CI also runs this differential suite with a pinned Node release.
 The deterministic corpus covers binary64 boundaries and sampled bit patterns,
 including values densely sampled in bounded transcendental domains. A mismatch
 in a portable result is a test failure; native approximation discrepancies are
