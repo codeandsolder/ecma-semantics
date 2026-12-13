@@ -247,8 +247,11 @@ pub const fn to_integer_or_infinity(n: f64) -> f64 {
 /// ToUint32, including finite values too large for any Rust integer cast.
 #[expect(
     clippy::cast_possible_truncation,
+    reason = "The truncated remainder is an integral value in the u32 range"
+)]
+#[expect(
     clippy::cast_sign_loss,
-    reason = "The remainder is an integral value in the u32 range"
+    reason = "Negative remainders are normalized into the u32 range"
 )]
 pub fn to_uint32(n: f64) -> u32 {
     if !n.is_finite() {
