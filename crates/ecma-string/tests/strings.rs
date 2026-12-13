@@ -141,10 +141,7 @@ fn split_and_search_observe_nonoverlapping_unit_sequences() {
         split(text.view(), JsStr::from_utf8(""), 2),
         [JsString::from("a"), JsString::from_utf16([0xd83d])]
     );
-    assert_eq!(
-        split(JsStr::from_utf8(""), JsStr::from_utf8(""), u32::MAX),
-        []
-    );
+    assert!(split(JsStr::from_utf8(""), JsStr::from_utf8(""), u32::MAX).is_empty());
     assert_eq!(
         split(JsStr::from_utf8(""), JsStr::from_utf8("x"), u32::MAX),
         [JsString::new()]
