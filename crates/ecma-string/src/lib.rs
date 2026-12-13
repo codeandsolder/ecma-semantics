@@ -251,6 +251,9 @@ impl<'a> JsStr<'a> {
     #[must_use = "Use the matching UTF-16 position"]
     pub fn find(self, needle: JsStr<'_>, start: usize) -> Option<usize> {
         let start = start.min(self.len_utf16());
+        if needle.is_empty() {
+            return Some(start);
+        }
         if needle.len_utf16() > self.len_utf16() - start {
             return None;
         }
@@ -265,33 +268,10 @@ impl<'a> JsStr<'a> {
                 .map(|offset| start + offset);
         }
         let pattern: Vec<_> = needle.units().collect();
-        if pattern.is_empty() {
-            return Some(start);
-        }
-        let mut prefix = vec![0; pattern.len()];
-        let mut matched = 0;
-        for index in 1..pattern.len() {
-            while matched > 0 && pattern[index] != pattern[matched] {
-                matched = prefix[matched - 1];
-            }
-            if pattern[index] == pattern[matched] {
-                matched += 1;
-            }
-            prefix[index] = matched;
-        }
-        matched = 0;
-        for (index, unit) in self.units().enumerate().skip(start) {
-            while matched > 0 && unit != pattern[matched] {
-                matched = prefix[matched - 1];
-            }
-            if unit == pattern[matched] {
-                matched += 1;
-            }
-            if matched == pattern.len() {
-                return Some(index + 1 - matched);
-            }
-        }
-        None
+        UnitPattern::new(&pattern)
+            .matches(self.units().skip(start))
+            .next()
+            .map(|offset| start + offset)
     }
 
     #[must_use = "The returned string replaces each lone surrogate"]
@@ -304,6 +284,129 @@ impl<'a> JsStr<'a> {
             .map(|point| char::from_u32(point).unwrap_or(char::REPLACEMENT_CHARACTER))
             .collect();
         JsString::from(text)
+    }
+}
+
+/// A reusable prefix automaton for non-overlapping UTF-16 matches.
+struct UnitPattern<'a> {
+    units: &'a [u16],
+    prefix: Vec<usize>,
+}
+
+impl<'a> UnitPattern<'a> {
+    fn new(units: &'a [u16]) -> Self {
+        let mut prefix = vec![0; units.len()];
+        let mut matched = 0;
+        for index in 1..units.len() {
+            while matched > 0 && units[index] != units[matched] {
+                matched = prefix[matched - 1];
+            }
+            if units[index] == units[matched] {
+                matched += 1;
+            }
+            prefix[index] = matched;
+        }
+        Self { units, prefix }
+    }
+
+    fn matches(&self, haystack: impl Iterator<Item = u16>) -> impl Iterator<Item = usize> {
+        let mut haystack = haystack.enumerate();
+        let mut matched = 0;
+        core::iter::from_fn(move || {
+            if self.units.is_empty() {
+                return None;
+            }
+            for (index, unit) in haystack.by_ref() {
+                while matched > 0 && unit != self.units[matched] {
+                    matched = self.prefix[matched - 1];
+                }
+                if unit == self.units[matched] {
+                    matched += 1;
+                }
+                if matched == self.units.len() {
+                    matched = 0;
+                    return Some(index + 1 - self.units.len());
+                }
+            }
+            None
+        })
+    }
+}
+
+/// Search a caller-cached UTF-16 snapshot with the same algorithm as JsStr.
+#[must_use = "Use the UTF-16 match position"]
+pub fn find_units(haystack: &[u16], needle: &[u16], start: usize) -> Option<usize> {
+    let start = start.min(haystack.len());
+    if needle.is_empty() {
+        return Some(start);
+    }
+    UnitPattern::new(needle)
+        .matches(haystack[start..].iter().copied())
+        .next()
+        .map(|offset| start + offset)
+}
+
+/// Split on a primitive string separator, including surrogate halves and
+/// an empty separator. The limit is the already-coerced ToUint32 limit.
+#[must_use = "Use the split JavaScript strings"]
+pub fn split(text: JsStr<'_>, separator: JsStr<'_>, limit: u32) -> Vec<JsString> {
+    let limit = usize::try_from(limit).unwrap_or(usize::MAX);
+    if limit == 0 {
+        return Vec::new();
+    }
+    if separator.is_empty() {
+        return text
+            .units()
+            .take(limit)
+            .map(|unit| JsString::from_utf16([unit]))
+            .collect();
+    }
+    if let (Some(text), Some(separator)) = (text.as_utf8(), separator.as_utf8()) {
+        return text
+            .split(separator)
+            .take(limit)
+            .map(JsString::from)
+            .collect();
+    }
+    let units: Vec<_> = text.units().collect();
+    let separator: Vec<_> = separator.units().collect();
+    let pattern = UnitPattern::new(&separator);
+    let mut previous = 0;
+    let mut result = Vec::new();
+    for index in pattern.matches(units.iter().copied()) {
+        result.push(JsString::from_utf16(units[previous..index].iter().copied()));
+        if result.len() == limit {
+            return result;
+        }
+        previous = index + separator.len();
+    }
+    result.push(JsString::from_utf16(units[previous..].iter().copied()));
+    result
+}
+
+impl<'a> From<&'a str> for JsStr<'a> {
+    fn from(text: &'a str) -> Self {
+        Self::from_utf8(text)
+    }
+}
+impl<'a> From<&'a String> for JsStr<'a> {
+    fn from(text: &'a String) -> Self {
+        Self::from_utf8(text)
+    }
+}
+impl<'a> From<&'a JsString> for JsStr<'a> {
+    fn from(text: &'a JsString) -> Self {
+        text.view()
+    }
+}
+impl PartialEq<str> for JsStr<'_> {
+    fn eq(&self, other: &str) -> bool {
+        self.as_wtf8() == other.as_bytes()
+    }
+}
+impl PartialEq<&str> for JsStr<'_> {
+    fn eq(&self, other: &&str) -> bool {
+        self == *other
     }
 }
 
@@ -491,6 +594,14 @@ impl PartialEq<str> for JsString {
 impl PartialEq<&str> for JsString {
     fn eq(&self, other: &&str) -> bool {
         self == *other
+    }
+}
+
+// Canonical byte equality and hashing agree with [u8], allowing borrowed
+// lookup in hash maps of owned JS property names without allocation.
+impl core::borrow::Borrow<[u8]> for JsString {
+    fn borrow(&self) -> &[u8] {
+        self.view().as_wtf8()
     }
 }
 

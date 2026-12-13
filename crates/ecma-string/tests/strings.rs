@@ -123,3 +123,42 @@ fn repeated_surrogate_appends_remain_lossless() {
         Ok(format!("prefix{}", "😀".repeat(4096)))
     );
 }
+
+#[test]
+fn split_and_search_observe_nonoverlapping_unit_sequences() {
+    use ecma_string::{find_units, split};
+    let text = JsString::from("a😀a😀");
+    let low = JsString::from_utf16([0xde00]);
+    let parts = split(text.view(), low.view(), u32::MAX);
+    assert_eq!(
+        parts
+            .iter()
+            .map(|s| s.units().collect::<Vec<_>>())
+            .collect::<Vec<_>>(),
+        [vec![0x61, 0xd83d], vec![0x61, 0xd83d], vec![]]
+    );
+    assert_eq!(
+        split(text.view(), JsStr::from_utf8(""), 2),
+        [JsString::from("a"), JsString::from_utf16([0xd83d])]
+    );
+    assert_eq!(
+        split(JsStr::from_utf8(""), JsStr::from_utf8(""), u32::MAX),
+        []
+    );
+    assert_eq!(
+        split(JsStr::from_utf8(""), JsStr::from_utf8("x"), u32::MAX),
+        [JsString::new()]
+    );
+    assert_eq!(
+        split(JsStr::from_utf8("aaaaa"), JsStr::from_utf8("aa"), u32::MAX),
+        [JsString::new(), JsString::new(), JsString::from("a")]
+    );
+    let units: Vec<_> = text.units().collect();
+    for start in 0..=units.len() + 1 {
+        assert_eq!(
+            find_units(&units, &[0xde00], start),
+            text.view().find(low.view(), start)
+        );
+        assert_eq!(find_units(&units, &[], start), Some(start.min(units.len())));
+    }
+}
