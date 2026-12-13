@@ -9,3 +9,5 @@ pub use primitive::*;
 pub mod string;
 
 pub mod math;
+
+pub mod formatting;
