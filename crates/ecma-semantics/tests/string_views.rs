@@ -77,7 +77,7 @@ fn string_method_dispatch_coerces_only_consumed_arguments_and_admits_work()
     let never = |_| Err(EvalError::ResourceLimit);
     let admitted = |_| Ok(());
     let value = Method::At.call(text, [P::String("-1".into()), unexpected], &Portable, never)?;
-    assert!(matches!(value, Value::String(value) if value == JsString::from("a")));
+    assert!(matches!(value, Value::String(value) if value == "a"));
     assert!(matches!(
         Method::CodePointAt.call(text, [P::Number(5.0)], &Portable, never)?,
         Value::Undefined
@@ -105,7 +105,7 @@ fn string_method_dispatch_coerces_only_consumed_arguments_and_admits_work()
             Ok(())
         })?;
     assert_eq!(charged, 3);
-    assert!(matches!(value, Value::String(value) if value == JsString::from("bab")));
+    assert!(matches!(value, Value::String(value) if value == "bab"));
     assert!(matches!(
         Method::Slice.call(text, [], &Portable, never),
         Err(EvalError::ResourceLimit)
