@@ -7,7 +7,7 @@ use ecma_semantics::{
 
 const LIMITS: Limits = Limits::new(4096, 4096);
 
-fn num(result: Eval<Value>) -> Option<u64> {
+fn num(result: &Eval<Value>) -> Option<u64> {
     match result {
         Ok(Value::Number(n)) => Some(n.to_bits()),
         _ => None,
@@ -102,7 +102,7 @@ fn arithmetic_types_and_backend_policy() {
     use BinaryOp as O;
     let run = |op, a, b| binary(op, a, b, &Portable, LIMITS);
     assert_eq!(
-        num(run(
+        num(&run(
             O::Add,
             P::Number(9_007_199_254_740_992.0),
             P::Number(1.0)
@@ -110,15 +110,15 @@ fn arithmetic_types_and_backend_policy() {
         Some(9_007_199_254_740_992.0f64.to_bits())
     );
     assert_eq!(
-        num(run(O::Remainder, P::Number(-4.0), P::Number(2.0))),
+        num(&run(O::Remainder, P::Number(-4.0), P::Number(2.0))),
         Some((-0.0f64).to_bits())
     );
     assert_eq!(
-        num(run(O::UnsignedShr, P::Number(-1.0), P::Number(0.0))),
+        num(&run(O::UnsignedShr, P::Number(-1.0), P::Number(0.0))),
         Some(4_294_967_295.0f64.to_bits())
     );
     assert_eq!(
-        num(run(O::Shl, P::Number(1.0), P::Number(33.0))),
+        num(&run(O::Shl, P::Number(1.0), P::Number(33.0))),
         Some(2.0f64.to_bits())
     );
     assert_eq!(
@@ -134,7 +134,7 @@ fn arithmetic_types_and_backend_policy() {
         Err(EvalError::ImplementationDependent)
     ));
     assert_eq!(
-        num(binary(
+        num(&binary(
             O::Power,
             P::Number(2.0),
             P::Number(3.0),
@@ -198,7 +198,7 @@ fn string_intrinsics_preserve_surrogates_and_distinguish_errors() -> Eval<()> {
     );
     assert_eq!(
         number::canonical_array_index(JsStr::from_utf8("4294967294")),
-        Some(4294967294)
+        Some(4_294_967_294)
     );
     assert_eq!(
         number::canonical_array_index(JsStr::from_utf8("4294967295")),
