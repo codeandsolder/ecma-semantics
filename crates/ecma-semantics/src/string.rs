@@ -1,6 +1,8 @@
 //! String intrinsic algorithms after receiver and argument coercion.
 //! Callers must establish intrinsic identity and handle object coercion.
 use crate::{Eval, EvalError, JsError, JsStr, JsString, UnitView, number};
+mod call;
+pub use call::Method;
 
 fn clamped_index(position: f64, length: usize) -> usize {
     let n = number::to_integer_or_infinity(position);

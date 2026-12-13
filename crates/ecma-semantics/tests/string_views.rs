@@ -67,3 +67,56 @@ fn from_code_point_accepts_surrogates_but_rejects_nonintegral_values() {
         );
     }
 }
+
+#[test]
+fn string_method_dispatch_coerces_only_consumed_arguments_and_admits_work()
+-> ecma_semantics::Eval<()> {
+    use ecma_semantics::{Portable, Primitive as P, SymbolId, Value, string::Method};
+    let text = UnitView::Text("ababa".into());
+    let unexpected = P::Symbol(SymbolId(0));
+    let never = |_| Err(EvalError::ResourceLimit);
+    let admitted = |_| Ok(());
+    let value = Method::At.call(text, [P::String("-1".into()), unexpected], &Portable, never)?;
+    assert!(matches!(value, Value::String(value) if value == JsString::from("a")));
+    assert!(matches!(
+        Method::CodePointAt.call(text, [P::Number(5.0)], &Portable, never)?,
+        Value::Undefined
+    ));
+    assert!(
+        matches!(Method::LastIndexOf.call(text, [P::String("aba".into()), P::Undefined, unexpected], &Portable, admitted)?, Value::Number(value) if value.to_bits() == 2.0_f64.to_bits())
+    );
+    assert!(matches!(
+        Method::EndsWith.call(text, [P::String("aba".into())], &Portable, admitted)?,
+        Value::Boolean(true)
+    ));
+    assert!(matches!(
+        Method::EndsWith.call(
+            text,
+            [P::String("aba".into()), P::Null],
+            &Portable,
+            admitted
+        )?,
+        Value::Boolean(false)
+    ));
+    let mut charged = 0;
+    let value =
+        Method::Substring.call(text, [P::Number(4.0), P::Number(1.0)], &Portable, |work| {
+            charged = work;
+            Ok(())
+        })?;
+    assert_eq!(charged, 3);
+    assert!(matches!(value, Value::String(value) if value == JsString::from("bab")));
+    assert!(matches!(
+        Method::Slice.call(text, [], &Portable, never),
+        Err(EvalError::ResourceLimit)
+    ));
+    assert!(matches!(
+        Method::IndexOf.call(text, [unexpected], &Portable, never),
+        Err(EvalError::Throws(JsError::TypeError))
+    ));
+    assert!(matches!(
+        Method::IndexOf.call(text, [P::String("a".into()), unexpected], &Portable, never),
+        Err(EvalError::Throws(JsError::TypeError))
+    ));
+    Ok(())
+}
