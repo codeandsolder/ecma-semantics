@@ -638,7 +638,7 @@ impl Ord for JsString {
 }
 
 impl Metadata {
-    fn append(&mut self, other: Self, merged: bool) {
+    const fn append(&mut self, other: Self, merged: bool) {
         self.units += other.units;
         self.ascii &= other.ascii;
         self.surrogates += other.surrogates;
