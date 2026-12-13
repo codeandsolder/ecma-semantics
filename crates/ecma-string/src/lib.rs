@@ -22,12 +22,14 @@ pub struct JsStr<'a> {
 struct Metadata {
     units: usize,
     ascii: bool,
+    surrogates: usize,
 }
 
 impl Metadata {
     const EMPTY: Self = Self {
         units: 0,
         ascii: true,
+        surrogates: 0,
     };
 
     fn utf8(text: &str) -> Self {
@@ -39,6 +41,7 @@ impl Metadata {
                 text.encode_utf16().count()
             },
             ascii,
+            surrogates: 0,
         }
     }
 }
@@ -100,6 +103,7 @@ fn validate(bytes: &[u8]) -> Result<Metadata, InvalidWtf8> {
         previous_high = high(point);
         metadata.units += if point >= 0x0001_0000 { 2 } else { 1 };
         metadata.ascii &= point < 0x80;
+        metadata.surrogates += usize::from(high(point) || low(point));
         remaining = &remaining[width..];
     }
     Ok(metadata)
@@ -128,9 +132,10 @@ impl<'a> JsStr<'a> {
     }
 
     #[must_use = "The returned view is absent for strings containing lone surrogates"]
-    pub const fn as_utf8(self) -> Option<&'a str> {
+    pub fn as_utf8(self) -> Option<&'a str> {
         match self.view {
             View::Utf8(text) => Some(text),
+            View::Wtf8(bytes) if self.is_well_formed() => core::str::from_utf8(bytes).ok(),
             View::Wtf8(_) => None,
         }
     }
@@ -149,7 +154,7 @@ impl<'a> JsStr<'a> {
     }
     #[must_use = "Check well-formedness before requiring UTF-8"]
     pub const fn is_well_formed(self) -> bool {
-        self.as_utf8().is_some()
+        self.metadata.surrogates == 0
     }
 
     pub fn code_points(self) -> impl Iterator<Item = u32> + Clone + 'a {
@@ -391,29 +396,77 @@ impl JsString {
         }
     }
 
+    #[must_use = "Use the canonical byte length for storage accounting"]
+    pub const fn len_bytes(&self) -> usize {
+        self.view().as_wtf8().len()
+    }
+
+    #[must_use = "Use the ECMAScript code-unit length"]
+    pub const fn len_utf16(&self) -> usize {
+        self.metadata.units
+    }
+
+    #[must_use = "Use the emptiness test"]
+    pub const fn is_empty(&self) -> bool {
+        self.metadata.units == 0
+    }
+
+    #[must_use = "Use the UTF-8 view only if every code point is representable"]
+    pub fn as_utf8(&self) -> Option<&str> {
+        self.view().as_utf8()
+    }
+
+    pub fn units(&self) -> impl Iterator<Item = u16> + Clone + '_ {
+        self.view().units()
+    }
+
     /// # Errors
     /// Returns the original string if it contains an unpaired surrogate.
     pub fn into_utf8(self) -> Result<String, Self> {
         match self.storage {
             Storage::Utf8(text) => Ok(text),
-            storage @ Storage::Wtf8(_) => Err(Self {
-                storage,
-                metadata: self.metadata,
-            }),
+            Storage::Wtf8(bytes) => match String::from_utf8(bytes) {
+                Ok(text) => Ok(text),
+                Err(error) => Err(Self {
+                    storage: Storage::Wtf8(error.into_bytes()),
+                    metadata: self.metadata,
+                }),
+            },
         }
+    }
+
+    /// Append without copying existing storage. Only the canonical seam
+    /// may change. The UTF-8 fast path remains a native String append;
+    /// after a surrogate append the byte storage can also hold valid UTF-8.
+    pub fn append(&mut self, other: JsStr<'_>) {
+        if other.is_empty() {
+            return;
+        }
+        if let Storage::Utf8(text) = &mut self.storage
+            && let Some(suffix) = other.as_utf8()
+        {
+            text.push_str(suffix);
+            self.metadata.append(other.metadata, false);
+            return;
+        }
+        let bytes = match &mut self.storage {
+            Storage::Utf8(text) => core::mem::take(text).into_bytes(),
+            Storage::Wtf8(bytes) => core::mem::take(bytes),
+        };
+        let mut builder = Builder {
+            bytes,
+            metadata: self.metadata,
+        };
+        builder.push_str(other);
+        self.storage = Storage::Wtf8(builder.bytes);
+        self.metadata = builder.metadata;
     }
 
     #[must_use = "Concatenation returns a new string without mutating its operands"]
     pub fn concat(&self, other: JsStr<'_>) -> Self {
-        if let (Some(left), Some(right)) = (self.view().as_utf8(), other.as_utf8()) {
-            let mut text = left.to_owned();
-            text.push_str(right);
-            return Self::from(text);
-        }
-        let mut builder = Builder::new();
-        builder.push_str(self.view());
-        builder.push_str(other);
-        builder.finish()
+        let mut result = self.clone();
+        result.append(other);
+        result
     }
 }
 
@@ -430,6 +483,17 @@ impl From<&str> for JsString {
         Self::from(text.to_owned())
     }
 }
+impl PartialEq<str> for JsString {
+    fn eq(&self, other: &str) -> bool {
+        self.view().as_wtf8() == other.as_bytes()
+    }
+}
+impl PartialEq<&str> for JsString {
+    fn eq(&self, other: &&str) -> bool {
+        self == *other
+    }
+}
+
 impl Default for JsString {
     fn default() -> Self {
         Self::new()
@@ -462,107 +526,112 @@ impl Ord for JsString {
     }
 }
 
-/// Canonicalizing UTF-16 builder. A pending high surrogate may join the next
-/// low surrogate even when those units came from different strings.
-#[derive(Default)]
+impl Metadata {
+    fn append(&mut self, other: Self, merged: bool) {
+        self.units += other.units;
+        self.ascii &= other.ascii;
+        self.surrogates += other.surrogates;
+        if merged {
+            self.surrogates -= 2;
+        }
+    }
+}
+
+/// Append canonical bytes, coalescing a high/low surrogate pair at the seam.
+fn append_encoded(bytes: &mut Vec<u8>, mut suffix: &[u8]) -> bool {
+    let merged = if let Some(tail) = bytes.len().checked_sub(3)
+        && let Some((first, 3)) = decode(&bytes[tail..])
+        && high(first)
+        && let Some((second, width)) = decode(suffix)
+        && low(second)
+        && let Some(point) =
+            char::from_u32(0x0001_0000 + ((first - 0xd800) << 10) + second - 0xdc00)
+    {
+        bytes.truncate(tail);
+        bytes.extend_from_slice(point.encode_utf8(&mut [0; 4]).as_bytes());
+        suffix = &suffix[width..];
+        true
+    } else {
+        false
+    };
+    bytes.extend_from_slice(suffix);
+    merged
+}
+
+/// Canonicalizing UTF-16 builder. Adjacent surrogate halves are combined
+/// across both unit and string appends.
 pub struct Builder {
     bytes: Vec<u8>,
-    pending: Option<u16>,
+    metadata: Metadata,
+}
+
+impl Default for Builder {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl Builder {
-    #[must_use = "The returned value is the empty string or builder"]
+    #[must_use = "Use the empty canonical builder"]
     pub const fn new() -> Self {
         Self {
             bytes: Vec::new(),
-            pending: None,
-        }
-    }
-
-    fn emit(&mut self, point: u32) {
-        if let Some(character) = char::from_u32(point) {
-            self.bytes
-                .extend_from_slice(character.encode_utf8(&mut [0; 4]).as_bytes());
-        } else {
-            // The only non-scalar points admitted here are surrogate units.
-            let parts = [
-                0xe0 | (point >> 12),
-                0x80 | ((point >> 6) & 63),
-                0x80 | (point & 63),
-            ];
-            self.bytes
-                .extend(parts.into_iter().filter_map(|part| u8::try_from(part).ok()));
+            metadata: Metadata::EMPTY,
         }
     }
 
     pub fn push_unit(&mut self, unit: u16) {
         let point = u32::from(unit);
-        if let Some(previous) = self.pending.take() {
-            let previous = u32::from(previous);
-            if low(point) {
-                self.emit(0x0001_0000 + ((previous - 0xd800) << 10) + point - 0xdc00);
-                return;
-            }
-            self.emit(previous);
-        }
-        if high(point) {
-            self.pending = Some(unit);
+        if let Some(character) = char::from_u32(point) {
+            self.bytes
+                .extend_from_slice(character.encode_utf8(&mut [0; 4]).as_bytes());
+            self.metadata.append(
+                Metadata {
+                    units: 1,
+                    ascii: unit < 0x80,
+                    surrogates: 0,
+                },
+                false,
+            );
         } else {
-            self.emit(point);
+            // A u16 non-scalar is necessarily a surrogate. Its three-byte
+            // generalized UTF-8 encoding always fits these byte fields.
+            let parts = [
+                0xe0 | (unit >> 12),
+                0x80 | ((unit >> 6) & 63),
+                0x80 | (unit & 63),
+            ]
+            .map(|part| part.to_le_bytes()[0]);
+            let merged = append_encoded(&mut self.bytes, &parts);
+            self.metadata.append(
+                Metadata {
+                    units: 1,
+                    ascii: false,
+                    surrogates: 1,
+                },
+                merged,
+            );
         }
     }
 
     pub fn push_str(&mut self, text: JsStr<'_>) {
-        let mut bytes = text.as_wtf8();
-        if bytes.is_empty() {
-            return;
-        }
-        if let Some(previous) = self.pending.take() {
-            let previous = u32::from(previous);
-            if let Some((point, width)) = decode(bytes)
-                && low(point)
-            {
-                self.emit(0x0001_0000 + ((previous - 0xd800) << 10) + point - 0xdc00);
-                bytes = &bytes[width..];
-            } else {
-                self.emit(previous);
-            }
-        }
-        // Keep a trailing high surrogate pending so the next append can merge
-        // the seam. All interior canonical bytes can be copied directly.
-        if let Some(tail) = bytes.len().checked_sub(3)
-            && let Some((point, 3)) = decode(&bytes[tail..])
-            && high(point)
-        {
-            self.pending = u16::try_from(point).ok();
-            bytes = &bytes[..tail];
-        }
-        self.bytes.extend_from_slice(bytes);
+        let merged = append_encoded(&mut self.bytes, text.as_wtf8());
+        self.metadata.append(text.metadata, merged);
     }
 
     #[must_use = "Use the completed canonical string"]
-    pub fn finish(mut self) -> JsString {
-        if let Some(unit) = self.pending.take() {
-            self.emit(u32::from(unit));
-        }
-        match String::from_utf8(self.bytes) {
-            Ok(text) => JsString::from(text),
-            Err(error) => {
-                let bytes = error.into_bytes();
-                let units = JsStr {
-                    view: View::Wtf8(&bytes),
-                    metadata: Metadata::EMPTY,
-                }
-                .units()
-                .count();
-                JsString {
-                    storage: Storage::Wtf8(bytes),
-                    metadata: Metadata {
-                        units,
-                        ascii: false,
-                    },
-                }
+    pub fn finish(self) -> JsString {
+        let storage = if self.metadata.surrogates == 0 {
+            match String::from_utf8(self.bytes) {
+                Ok(text) => Storage::Utf8(text),
+                Err(error) => Storage::Wtf8(error.into_bytes()),
             }
+        } else {
+            Storage::Wtf8(self.bytes)
+        };
+        JsString {
+            storage,
+            metadata: self.metadata,
         }
     }
 }

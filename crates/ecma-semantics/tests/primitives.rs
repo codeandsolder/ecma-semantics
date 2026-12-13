@@ -210,3 +210,13 @@ fn string_intrinsics_preserve_surrogates_and_distinguish_errors() -> Eval<()> {
     );
     Ok(())
 }
+
+#[test]
+fn to_integer_or_infinity_collapses_fractional_negative_zero() {
+    for number in [-0.75, -0.0, 0.0, f64::NAN] {
+        assert_eq!(
+            number::to_integer_or_infinity(number).to_bits(),
+            0.0f64.to_bits()
+        );
+    }
+}

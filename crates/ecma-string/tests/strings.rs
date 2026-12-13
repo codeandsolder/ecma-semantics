@@ -65,3 +65,61 @@ fn repeated_prefixes_and_empty_search_match_utf16_reference() {
     assert_eq!(text.view().find(JsStr::from_utf8("ababac"), 0), Some(4));
     assert_eq!(text.view().find(JsStr::from_utf8(""), usize::MAX), Some(10));
 }
+
+#[test]
+fn append_preserves_length_and_canonical_seams_for_mixed_inputs() {
+    // Includes both surrogate boundaries, ASCII, BMP and complete pairs.
+    let samples: &[&[u16]] = &[
+        &[],
+        &[0],
+        &[0x61],
+        &[0xe000],
+        &[0xd800],
+        &[0xdbff],
+        &[0xdc00],
+        &[0xdfff],
+        &[0xd83d, 0xde00],
+        &[0xdc00, 0xd800],
+        &[0xd800, 0xd800],
+        &[0xdc00, 0xdc00],
+        &[0x61, 0xd800, 0x62],
+    ];
+    for first in samples {
+        for second in samples {
+            for third in samples {
+                let mut expected = Vec::new();
+                let mut actual = JsString::new();
+                for fragment in [first, second, third] {
+                    expected.extend_from_slice(fragment);
+                    let fragment = JsString::from_utf16(fragment.iter().copied());
+                    actual.append(fragment.view());
+                    assert_eq!(actual.units().collect::<Vec<_>>(), expected);
+                    assert_eq!(actual.len_utf16(), expected.len());
+                    let utf8 = String::from_utf16(&expected).ok();
+                    assert_eq!(actual.as_utf8(), utf8.as_deref());
+                    assert_eq!(actual.view().is_well_formed(), utf8.is_some());
+                    assert_eq!(actual, JsString::from_utf16(expected.iter().copied()));
+                    assert_eq!(JsStr::from_wtf8(actual.view().as_wtf8()), Ok(actual.view()));
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn repeated_surrogate_appends_remain_lossless() {
+    let high = JsString::from_utf16([0xd83d]);
+    let low = JsString::from_utf16([0xde00]);
+    let mut actual = JsString::from("prefix");
+    for _ in 0..4096 {
+        actual.append(high.view());
+        assert!(!actual.view().is_well_formed());
+        actual.append(low.view());
+        assert!(actual.view().is_well_formed());
+    }
+    assert_eq!(actual.len_utf16(), 8198);
+    assert_eq!(
+        actual.into_utf8(),
+        Ok(format!("prefix{}", "😀".repeat(4096)))
+    );
+}

@@ -150,10 +150,11 @@ pub const fn is_js_whitespace(c: char) -> bool {
 /// `ToIntegerOrInfinity` collapses NaN and both zeros to the mathematical zero.
 #[must_use = "Use the converted mathematical integer or infinity"]
 pub const fn to_integer_or_infinity(n: f64) -> f64 {
-    if n.is_nan() || n == 0.0 {
+    let integer = n.trunc();
+    if integer.is_nan() || integer == 0.0 {
         0.0
     } else {
-        n.trunc()
+        integer
     }
 }
 
