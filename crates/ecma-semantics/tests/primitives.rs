@@ -181,13 +181,13 @@ fn arithmetic_types_and_backend_policy() {
 #[test]
 fn string_intrinsics_preserve_surrogates_and_distinguish_errors() -> Eval<()> {
     let emoji = JsStr::from_utf8("😀");
-    let high = string::char_at(emoji, 0.0);
-    let low = string::char_at(emoji, 1.0);
+    let high = string::char_at(emoji.into(), 0.0);
+    let low = string::char_at(emoji.into(), 1.0);
     assert_eq!(high.view().units().collect::<Vec<_>>(), [0xd83d]);
     assert_eq!(low.view().units().collect::<Vec<_>>(), [0xde00]);
     assert_eq!(high.concat(low.view()), emoji.to_owned());
-    assert_eq!(string::slice(emoji, -1.0, None), low);
-    assert_eq!(string::index_of(emoji, low.view(), 0.0), Some(1));
+    assert_eq!(string::slice(emoji.into(), -1.0, None), low);
+    assert_eq!(string::index_of(emoji.into(), low.view(), 0.0), Some(1));
     assert_eq!(string::quote_json(low.view()), "\"\\ude00\"");
     assert_eq!(
         string::decode_uri_component(JsStr::from_utf8("%F0%9F%98%80"))?,

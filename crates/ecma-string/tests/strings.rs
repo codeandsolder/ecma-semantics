@@ -164,3 +164,81 @@ fn split_and_search_observe_nonoverlapping_unit_sequences() {
         assert_eq!(find_units(&units, &[], start), Some(start.min(units.len())));
     }
 }
+
+fn short_strings(maximum: usize) -> Vec<Vec<u16>> {
+    let alphabet = [0x61, 0x62, 0xd83d, 0xde00];
+    let mut result = vec![vec![]];
+    let mut previous = result.clone();
+    for _ in 0..maximum {
+        let next = previous
+            .iter()
+            .flat_map(|prefix| {
+                alphabet.into_iter().map(move |unit| {
+                    let mut value = prefix.clone();
+                    value.push(unit);
+                    value
+                })
+            })
+            .collect::<Vec<_>>();
+        result.extend(next.iter().cloned());
+        previous = next;
+    }
+    result
+}
+
+#[test]
+fn forward_reverse_and_anchored_search_match_utf16_reference() {
+    use ecma_string::UnitView;
+    let needles = short_strings(3)
+        .into_iter()
+        .map(|units| {
+            let text = JsString::from_utf16(units.iter().copied());
+            (units, text)
+        })
+        .collect::<Vec<_>>();
+    for haystack in short_strings(4) {
+        let text = JsString::from_utf16(haystack.iter().copied());
+        for (needle, pattern) in &needles {
+            for position in 0..=haystack.len() + 1 {
+                let clamped = position.min(haystack.len());
+                let (first, last) = if needle.is_empty() {
+                    (Some(clamped), Some(clamped))
+                } else {
+                    (
+                        haystack[clamped..]
+                            .windows(needle.len())
+                            .position(|window| window == needle)
+                            .map(|offset| clamped + offset),
+                        haystack
+                            .windows(needle.len())
+                            .enumerate()
+                            .take_while(|(offset, _)| *offset <= clamped)
+                            .filter_map(|(offset, window)| (window == needle).then_some(offset))
+                            .last(),
+                    )
+                };
+                let anchored = position
+                    .checked_add(needle.len())
+                    .and_then(|end| haystack.get(position..end))
+                    .is_some_and(|window| window == needle);
+                for view in [UnitView::Text(text.view()), UnitView::Snapshot(&haystack)] {
+                    assert_eq!(
+                        view.find(pattern.view(), position),
+                        first,
+                        "{haystack:?} {needle:?} {position}"
+                    );
+                    assert_eq!(
+                        view.rfind(pattern.view(), position),
+                        last,
+                        "{haystack:?} {needle:?} {position}"
+                    );
+                    assert_eq!(
+                        view.matches_at(pattern.view(), position),
+                        anchored,
+                        "{haystack:?} {needle:?} {position}"
+                    );
+                }
+            }
+        }
+    }
+}
