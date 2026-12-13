@@ -1,0 +1,4 @@
+ECMAScript semantics
+Contains numeric helpers migrated from codeandsolder/js-redox.
+Design references: ECMAScript (ECMA-262), OXC, and the independent
+f2i-com/zipp.org project. No Zipp VM implementation is included.

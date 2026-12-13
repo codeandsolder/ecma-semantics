@@ -1,0 +1,19 @@
+[workspace]
+members = ["crates/ecma-string", "crates/ecma-semantics"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "Apache-2.0"
+repository = "https://github.com/codeandsolder/ecma-semantics"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+unfulfilled_lint_expectations = "deny"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"

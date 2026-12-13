@@ -1,0 +1,49 @@
+# ECMAScript semantics
+
+Parser-, VM- and heap-independent Rust implementations of ECMAScript primitive
+operations. The caller supplies already-evaluated primitive operands, identity
+domains, resource limits and a numerical backend. The library does not invoke
+object coercion hooks, execute JavaScript, or establish that a builtin is pristine.
+
+## Crates
+
+- `ecma-string`: checked borrowed views and owned canonical WTF-8 strings;
+  UTF-16 length, indexing, slicing, iteration, comparison, search, concatenation
+  and well-formed conversion. No dependencies.
+- `ecma-semantics`: exact primitive arithmetic and bitwise operations,
+  coercions, equality/ordering, BigInt operations, decimal number conversion,
+  property-key classification, selected String intrinsics, URI-component
+  decoding and JSON string quoting. Number exponentiation has explicitly
+  selected portable/native backends. Unknown implementation-dependent results,
+  JavaScript exceptions and resource limits are distinct.
+
+The portable backend does not guess ordinary finite exponentiation results.
+Consumers may implement MathBackend for a pinned engine profile. Symbol handles
+are scoped to the caller's identity domain. Object ToPrimitive, getters, proxies,
+boxing, heap storage and source rewriting belong to the consumer.
+
+The API is experimental. This is the initial foundation, not a complete
+ECMAScript standard library: Unicode data/case/normalization, broader String and
+Math builtins, parseInt/parseFloat, nondecimal formatting, binary16/typed-array
+conversions, exact summation, versioned engine math and end-to-end conformance
+remain work items. Resource limits currently bound primitive binary/unary
+evaluation and BigInt parsing; standalone conversion and string functions are
+low-level algorithms for inputs already admitted by the caller.
+
+## Provenance
+
+The exact-number projection and portable exponentiation helpers originate in
+codeandsolder/js-redox. The design was informed by the independent Apache-2.0
+[f2i-com/zipp.org](https://github.com/f2i-com/zipp.org) project (reviewed through
+the codeandsolder/zipp-fast fork at ba4b664138db5ddd23901cbe28105c11e2776351)
+and by OXC's canonical WTF-8 representation. No Zipp VM source is included in
+this initial implementation. Future direct extracts must preserve upstream
+licensing, attribution and change notices.
+
+## Validation
+
+Use the workspace's pinned Rust nightly, `cargo fmt --all -- --check` and
+`cargo test --locked --workspace`. Shared CI uses the organization's sccache
+workflow. Test against UTF-16 reference sequences and ECMAScript/Test262
+behavior; profile workloads before changing representations or adopting
+engine-specific approximations.

@@ -1,0 +1,17 @@
+[package]
+name = "ecma-semantics"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Parser- and runtime-independent ECMAScript primitive semantics"
+
+[lints]
+workspace = true
+
+[dependencies]
+ecma-string = { path = "../ecma-string", version = "0.1.0" }
+zmij_ecma = "1"
+num-bigint = "0.5"
+num-traits = "0.2"
