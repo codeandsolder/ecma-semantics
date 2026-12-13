@@ -1,7 +1,9 @@
 //! Exact Number-domain Math operations from ECMA-262 §21.3.2.
 //! Argument coercion and observable iterator operations belong to the caller.
+mod approximate;
 mod sum;
 
+pub use approximate::{ApproxUnary, Approximate};
 pub use sum::{SumPrecise, sum_precise};
 
 use crate::number::{from_binary16, to_binary16, to_int32, to_uint32};
