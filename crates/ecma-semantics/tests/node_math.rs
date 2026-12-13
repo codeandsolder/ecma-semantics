@@ -45,7 +45,7 @@ struct Case {
     arguments: Vec<f64>,
 }
 
-fn next_bits(state: &mut u64) -> u64 {
+const fn next_bits(state: &mut u64) -> u64 {
     *state ^= *state << 13;
     *state ^= *state >> 7;
     *state ^= *state << 17;
@@ -90,7 +90,11 @@ fn corpus() -> Vec<Case> {
             // Dense coverage around the bounded transcendental domains,
             // in addition to uniformly sampled binary64 bit patterns.
             let unit = f64::from_bits(0x3ff0_0000_0000_0000 | (next_bits(&mut seed) >> 12)) - 1.0;
-            [arbitrary, unit * 2.0 - 1.0, unit * 1500.0 - 750.0]
+            [
+                arbitrary,
+                unit.mul_add(2.0, -1.0),
+                unit.mul_add(1500.0, -750.0),
+            ]
         }));
         cases.extend(values.map(|value| Case {
             name,
