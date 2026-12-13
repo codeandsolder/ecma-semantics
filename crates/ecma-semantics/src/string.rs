@@ -125,7 +125,8 @@ pub fn starts_with(text: UnitView<'_>, needle: JsStr<'_>, position: f64) -> bool
 
 #[must_use = "Use the exact suffix match"]
 pub fn ends_with(text: UnitView<'_>, needle: JsStr<'_>, end: Option<f64>) -> bool {
-    let end = end.map_or(text.len_utf16(), |end| clamped_index(end, text.len_utf16()));
+    let length = text.len_utf16();
+    let end = end.map_or(length, |end| clamped_index(end, length));
     end.checked_sub(needle.len_utf16())
         .is_some_and(|start| text.matches_at(needle, start))
 }
@@ -153,7 +154,7 @@ pub fn from_code_point(numbers: impl IntoIterator<Item = f64>) -> Eval<JsString>
     let mut builder = ecma_string::Builder::new();
     for number in numbers {
         let point = number::exact_u32(number)
-            .filter(|&point| point <= 0x10ffff)
+            .filter(|&point| point <= 0x10_ffff)
             .ok_or(EvalError::Throws(JsError::RangeError))?;
         if let Ok(unit) = u16::try_from(point) {
             builder.push_unit(unit);
