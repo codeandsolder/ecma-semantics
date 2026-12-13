@@ -1,9 +1,11 @@
-//! Exact Number-domain Math operations from ECMA-262 §21.3.2.
-//! Argument coercion and observable iterator operations belong to the caller.
+//! Number-domain Math operations from ECMA-262 §21.3.2.
+//! Object coercion, argument evaluation and observable iteration belong to the caller.
 mod approximate;
+mod call;
 mod sum;
 
 pub use approximate::{ApproxUnary, Approximate};
+pub use call::Function;
 pub use sum::{SumPrecise, sum_precise};
 
 use crate::number::{from_binary16, to_binary16, to_int32, to_uint32};
@@ -94,13 +96,17 @@ fn extremum(
     initial: f64,
     order: core::cmp::Ordering,
 ) -> f64 {
-    values.into_iter().fold(initial, |best, value| {
-        if best.is_nan() || value.is_nan() {
-            f64::NAN
-        } else if value.total_cmp(&best) == order {
-            value
-        } else {
-            best
-        }
-    })
+    values
+        .into_iter()
+        .fold(initial, |best, value| select_extremum(best, value, order))
+}
+
+fn select_extremum(best: f64, value: f64, order: core::cmp::Ordering) -> f64 {
+    if best.is_nan() || value.is_nan() {
+        f64::NAN
+    } else if value.total_cmp(&best) == order {
+        value
+    } else {
+        best
+    }
 }
