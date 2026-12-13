@@ -106,6 +106,7 @@ impl Limits {
 }
 
 /// Caller-selected numeric behavior for implementation-dependent operations.
+///
 /// No global engine setting is used. Decimal and radix inputs supplied to
 /// these methods are syntactically validated by the conversion layer.
 pub trait MathBackend {

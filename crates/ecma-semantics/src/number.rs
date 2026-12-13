@@ -190,7 +190,7 @@ pub fn to_length(n: f64) -> u64 {
     exact_u64(to_integer_or_infinity(n).clamp(0.0, 9_007_199_254_740_991.0)).unwrap_or_default()
 }
 
-/// Convert a complete StringNumericLiteral, not a prefix or source token.
+/// Convert a complete `StringNumericLiteral`, not a prefix or source token.
 /// Invalid syntax is NaN, including lone surrogates.
 /// # Errors
 /// Returns an implementation-dependent result if the selected backend cannot
@@ -242,6 +242,7 @@ pub fn native_decimal(text: &str) -> f64 {
 }
 
 /// Decide whether all spec-permitted decimal rounding choices agree.
+///
 /// The endpoint representation is bounded: 20 significant digits and one
 /// exponent, regardless of input length. Zero-only suffixes introduce
 /// no additional significant digits.
