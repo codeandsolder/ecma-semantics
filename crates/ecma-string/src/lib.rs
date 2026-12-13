@@ -69,7 +69,7 @@ fn decode(bytes: &[u8]) -> Option<(u32, usize)> {
         0..=0x7f => return Some((u32::from(first), 1)),
         0xc2..=0xdf => (2, 0x80, u32::from(first & 0x1f)),
         0xe0..=0xef => (3, 0x800, u32::from(first & 0x0f)),
-        0xf0..=0xf4 => (4, 0x10000, u32::from(first & 0x07)),
+        0xf0..=0xf4 => (4, 0x0001_0000, u32::from(first & 0x07)),
         _ => return None,
     };
     for &byte in bytes.get(1..width)? {
@@ -78,7 +78,7 @@ fn decode(bytes: &[u8]) -> Option<(u32, usize)> {
         }
         point = (point << 6) | u32::from(byte & 0x3f);
     }
-    (point >= minimum && point <= 0x10ffff).then_some((point, width))
+    (point >= minimum && point <= 0x0010_ffff).then_some((point, width))
 }
 
 const fn high(point: u32) -> bool {
@@ -98,7 +98,7 @@ fn validate(bytes: &[u8]) -> Result<Metadata, InvalidWtf8> {
             return Err(InvalidWtf8);
         }
         previous_high = high(point);
-        metadata.units += if point >= 0x10000 { 2 } else { 1 };
+        metadata.units += if point >= 0x0001_0000 { 2 } else { 1 };
         metadata.ascii &= point < 0x80;
         remaining = &remaining[width..];
     }
@@ -106,6 +106,7 @@ fn validate(bytes: &[u8]) -> Result<Metadata, InvalidWtf8> {
 }
 
 impl<'a> JsStr<'a> {
+    #[must_use = "The returned view carries the validated string representation"]
     pub fn from_utf8(text: &'a str) -> Self {
         Self {
             view: View::Utf8(text),
@@ -126,6 +127,7 @@ impl<'a> JsStr<'a> {
         })
     }
 
+    #[must_use = "The returned view is absent for strings containing lone surrogates"]
     pub const fn as_utf8(self) -> Option<&'a str> {
         match self.view {
             View::Utf8(text) => Some(text),
@@ -133,6 +135,7 @@ impl<'a> JsStr<'a> {
         }
     }
 
+    #[must_use = "Use the canonical encoded bytes"]
     pub const fn as_wtf8(self) -> &'a [u8] {
         match self.view {
             View::Utf8(text) => text.as_bytes(),
@@ -140,9 +143,11 @@ impl<'a> JsStr<'a> {
         }
     }
 
+    #[must_use = "Use the emptiness test"]
     pub const fn is_empty(self) -> bool {
         self.as_wtf8().is_empty()
     }
+    #[must_use = "Check well-formedness before requiring UTF-8"]
     pub const fn is_well_formed(self) -> bool {
         self.as_utf8().is_some()
     }
@@ -164,23 +169,26 @@ impl<'a> JsStr<'a> {
                 return Some(unit);
             }
             let point = points.next()?;
-            if point < 0x10000 {
+            if point < 0x0001_0000 {
                 return u16::try_from(point).ok();
             }
-            let offset = point - 0x10000;
+            let offset = point - 0x0001_0000;
             pending = u16::try_from(0xdc00 + (offset & 0x3ff)).ok();
             u16::try_from(0xd800 + (offset >> 10)).ok()
         })
     }
 
+    #[must_use = "Use the ECMAScript code-unit length"]
     pub const fn len_utf16(self) -> usize {
         self.metadata.units
     }
 
+    #[must_use = "Use the ASCII classification"]
     pub const fn is_ascii(self) -> bool {
         self.metadata.ascii
     }
 
+    #[must_use = "Use the requested UTF-16 code unit if it exists"]
     pub fn unit_at(self, index: usize) -> Option<u16> {
         if self.metadata.ascii {
             self.as_wtf8().get(index).copied().map(u16::from)
@@ -189,6 +197,7 @@ impl<'a> JsStr<'a> {
         }
     }
 
+    #[must_use = "Use the code point starting at the requested code-unit position"]
     pub fn code_point_at(self, index: usize) -> Option<u32> {
         let mut units = self.units().skip(index);
         let first = u32::from(units.next()?);
@@ -196,12 +205,13 @@ impl<'a> JsStr<'a> {
             && let Some(second) = units.next().map(u32::from)
             && low(second)
         {
-            return Some(0x10000 + ((first - 0xd800) << 10) + second - 0xdc00);
+            return Some(0x0001_0000 + ((first - 0xd800) << 10) + second - 0xdc00);
         }
         Some(first)
     }
 
     /// Slice by UTF-16 units. Out-of-bounds ranges return None.
+    #[must_use = "Use the lossless slice when the range is valid"]
     pub fn slice(self, range: Range<usize>) -> Option<JsString> {
         let count = range.end.checked_sub(range.start)?;
         if self.metadata.ascii {
@@ -220,6 +230,7 @@ impl<'a> JsStr<'a> {
         Some(builder.finish())
     }
 
+    #[must_use = "The returned string owns the copied code units"]
     pub fn to_owned(self) -> JsString {
         JsString {
             storage: match self.view {
@@ -232,6 +243,7 @@ impl<'a> JsStr<'a> {
 
     /// Find a sequence of UTF-16 units using linear-time prefix matching.
     /// Returns a UTF-16 index; a start beyond the end is clamped.
+    #[must_use = "Use the matching UTF-16 position"]
     pub fn find(self, needle: JsStr<'_>, start: usize) -> Option<usize> {
         let start = start.min(self.len_utf16());
         if needle.len_utf16() > self.len_utf16() - start {
@@ -277,6 +289,7 @@ impl<'a> JsStr<'a> {
         None
     }
 
+    #[must_use = "The returned string replaces each lone surrogate"]
     pub fn to_well_formed(self) -> JsString {
         if self.is_well_formed() {
             return self.to_owned();
@@ -336,6 +349,7 @@ pub struct JsString {
 }
 
 impl JsString {
+    #[must_use = "The returned value is the empty string or builder"]
     pub const fn new() -> Self {
         Self {
             storage: Storage::Utf8(String::new()),
@@ -343,6 +357,7 @@ impl JsString {
         }
     }
 
+    #[must_use = "Use the losslessly encoded string"]
     pub fn from_utf16(units: impl IntoIterator<Item = u16>) -> Self {
         let mut builder = Builder::new();
         builder.extend(units);
@@ -365,6 +380,7 @@ impl JsString {
         }
     }
 
+    #[must_use = "Use the borrowed string without copying"]
     pub const fn view(&self) -> JsStr<'_> {
         JsStr {
             view: match &self.storage {
@@ -375,16 +391,19 @@ impl JsString {
         }
     }
 
+    /// # Errors
+    /// Returns the original string if it contains an unpaired surrogate.
     pub fn into_utf8(self) -> Result<String, Self> {
         match self.storage {
             Storage::Utf8(text) => Ok(text),
-            storage => Err(Self {
+            storage @ Storage::Wtf8(_) => Err(Self {
                 storage,
                 metadata: self.metadata,
             }),
         }
     }
 
+    #[must_use = "Concatenation returns a new string without mutating its operands"]
     pub fn concat(&self, other: JsStr<'_>) -> Self {
         if let (Some(left), Some(right)) = (self.view().as_utf8(), other.as_utf8()) {
             let mut text = left.to_owned();
@@ -452,6 +471,7 @@ pub struct Builder {
 }
 
 impl Builder {
+    #[must_use = "The returned value is the empty string or builder"]
     pub const fn new() -> Self {
         Self {
             bytes: Vec::new(),
@@ -480,7 +500,7 @@ impl Builder {
         if let Some(previous) = self.pending.take() {
             let previous = u32::from(previous);
             if low(point) {
-                self.emit(0x10000 + ((previous - 0xd800) << 10) + point - 0xdc00);
+                self.emit(0x0001_0000 + ((previous - 0xd800) << 10) + point - 0xdc00);
                 return;
             }
             self.emit(previous);
@@ -502,7 +522,7 @@ impl Builder {
             if let Some((point, width)) = decode(bytes)
                 && low(point)
             {
-                self.emit(0x10000 + ((previous - 0xd800) << 10) + point - 0xdc00);
+                self.emit(0x0001_0000 + ((previous - 0xd800) << 10) + point - 0xdc00);
                 bytes = &bytes[width..];
             } else {
                 self.emit(previous);
@@ -520,6 +540,7 @@ impl Builder {
         self.bytes.extend_from_slice(bytes);
     }
 
+    #[must_use = "Use the completed canonical string"]
     pub fn finish(mut self) -> JsString {
         if let Some(unit) = self.pending.take() {
             self.emit(u32::from(unit));

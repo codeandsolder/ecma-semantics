@@ -19,22 +19,26 @@ fn relative_index(position: f64, length: usize) -> usize {
     }
 }
 
+#[must_use = "Use the single-unit string or empty string"]
 pub fn char_at(text: JsStr<'_>, index: f64) -> JsString {
     number::exact_usize(number::to_integer_or_infinity(index))
         .and_then(|index| text.unit_at(index))
         .map_or_else(JsString::new, |unit| JsString::from_utf16([unit]))
 }
 
+#[must_use = "Use the numeric code unit or NaN"]
 pub fn char_code_at(text: JsStr<'_>, index: f64) -> f64 {
     number::exact_usize(number::to_integer_or_infinity(index))
         .and_then(|index| text.unit_at(index))
         .map_or(f64::NAN, f64::from)
 }
 
+#[must_use = "Use the code point if the index is in bounds"]
 pub fn code_point_at(text: JsStr<'_>, index: f64) -> Option<u32> {
     text.code_point_at(number::exact_usize(number::to_integer_or_infinity(index))?)
 }
 
+#[must_use = "Use the sliced string"]
 pub fn slice(text: JsStr<'_>, start: f64, end: Option<f64>) -> JsString {
     let length = text.len_utf16();
     let start = relative_index(start, length);
@@ -44,10 +48,12 @@ pub fn slice(text: JsStr<'_>, start: f64, end: Option<f64>) -> JsString {
     text.slice(start..end).unwrap_or_default()
 }
 
+#[must_use = "Use the matching unit index"]
 pub fn index_of(text: JsStr<'_>, needle: JsStr<'_>, position: f64) -> Option<usize> {
     text.find(needle, clamped_index(position, text.len_utf16()))
 }
 
+#[must_use = "Use the resulting lossless JavaScript string"]
 pub fn from_char_code(numbers: impl IntoIterator<Item = f64>) -> JsString {
     JsString::from_utf16(numbers.into_iter().map(|number| {
         let bytes = number::to_uint32(number).to_le_bytes();
@@ -57,6 +63,7 @@ pub fn from_char_code(numbers: impl IntoIterator<Item = f64>) -> JsString {
 
 /// JSON QuoteJSONString. Unlike a Rust JSON serializer, preserve lone
 /// surrogates as escaped code units rather than discarding or replacing them.
+#[must_use = "Use the escaped JSON string literal"]
 pub fn quote_json(text: JsStr<'_>) -> String {
     use core::fmt::Write as _;
     let mut out = String::new();
@@ -86,6 +93,8 @@ pub fn quote_json(text: JsStr<'_>) -> String {
 
 /// Decode percent escapes as UTF-8 while preserving any unescaped lone
 /// surrogates. Percent-encoded surrogate code points are invalid UTF-8.
+/// # Errors
+/// Returns a URIError for malformed escapes or invalid UTF-8.
 pub fn decode_uri_component(text: JsStr<'_>) -> Eval<JsString> {
     let mut builder = ecma_string::Builder::new();
     let mut points = text.code_points().peekable();

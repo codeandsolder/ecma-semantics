@@ -4,6 +4,7 @@
     clippy::cast_precision_loss,
     reason = "JavaScript Number semantics intentionally round integers through IEEE-754 f64"
 )]
+#[must_use = "Use the rounded ECMAScript number"]
 pub const fn js_number_from_u64(value: u64) -> f64 {
     value as f64
 }
@@ -13,6 +14,7 @@ pub const fn js_number_from_u64(value: u64) -> f64 {
     clippy::cast_precision_loss,
     reason = "JavaScript Number semantics intentionally round integers through IEEE-754 f64"
 )]
+#[must_use = "Use the rounded ECMAScript number"]
 pub const fn js_number_from_i64(value: i64) -> f64 {
     value as f64
 }
@@ -229,6 +231,7 @@ mod tests {
 
 /// ECMAScript whitespace, including line terminators. Not Rust's Unicode
 /// White_Space property (which includes U+0085 and excludes U+FEFF).
+#[must_use = "Use the ECMAScript whitespace classification"]
 pub const fn is_js_whitespace(c: char) -> bool {
     matches!(c, '\u{0009}'..='\u{000d}' | ' ' | '\u{00a0}' | '\u{1680}' |
         '\u{2000}'..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' |
@@ -236,6 +239,7 @@ pub const fn is_js_whitespace(c: char) -> bool {
 }
 
 /// ToIntegerOrInfinity collapses NaN and both zeros to the mathematical zero.
+#[must_use = "Use the converted mathematical integer or infinity"]
 pub const fn to_integer_or_infinity(n: f64) -> f64 {
     if n.is_nan() || n == 0.0 {
         0.0
@@ -253,6 +257,7 @@ pub const fn to_integer_or_infinity(n: f64) -> f64 {
     clippy::cast_sign_loss,
     reason = "Negative remainders are normalized into the u32 range"
 )]
+#[must_use = "Use the modulo 2^32 conversion"]
 pub fn to_uint32(n: f64) -> u32 {
     if !n.is_finite() {
         return 0;
@@ -265,16 +270,19 @@ pub fn to_uint32(n: f64) -> u32 {
     }) as u32
 }
 
+#[must_use = "Use the signed modulo 2^32 conversion"]
 pub fn to_int32(n: f64) -> i32 {
     i32::from_ne_bytes(to_uint32(n).to_ne_bytes())
 }
 
+#[must_use = "Use the clamped ECMAScript length"]
 pub fn to_length(n: f64) -> u64 {
     exact_u64(to_integer_or_infinity(n).clamp(0.0, 9_007_199_254_740_991.0)).unwrap_or_default()
 }
 
 /// StringNumericLiteral, not parseFloat or source-literal grammar.
 /// Invalid text is a known NaN, including lone surrogates.
+#[must_use = "Use the converted Number including NaN"]
 pub fn string_to_number(text: crate::JsStr<'_>) -> f64 {
     let Some(text) = text.as_utf8() else {
         return f64::NAN;
@@ -379,10 +387,12 @@ fn decimal_grammar(mut bytes: &[u8]) -> bool {
 }
 
 /// ECMAScript shortest decimal formatting, not Rust Display or source rendering.
+#[must_use = "Use the ECMAScript decimal rendering"]
 pub fn number_to_string(number: f64) -> String {
     zmij_ecma::Buffer::new().format(number).to_owned()
 }
 
+#[must_use = "Use the index only if its spelling is canonical"]
 pub fn canonical_array_index(key: crate::JsStr<'_>) -> Option<u32> {
     let key = key.as_utf8()?;
     match key.as_bytes() {
@@ -396,6 +406,7 @@ pub fn canonical_array_index(key: crate::JsStr<'_>) -> Option<u32> {
 
 /// CanonicalNumericIndexString is different from an array index. It includes
 /// "-0", NaN and infinities, whose validity is decided by the typed array.
+#[must_use = "Use the canonical numeric index including signed zero and NaN"]
 pub fn canonical_numeric_index(key: crate::JsStr<'_>) -> Option<f64> {
     let text = key.as_utf8()?;
     if text == "-0" {

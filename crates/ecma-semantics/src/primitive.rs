@@ -32,6 +32,7 @@ pub enum Value {
 }
 
 impl Value {
+    #[must_use = "Use the borrowed primitive without cloning"]
     pub fn borrow(&self) -> Primitive<'_> {
         match self {
             Self::Undefined => Primitive::Undefined,
@@ -72,6 +73,7 @@ pub struct Limits {
 }
 
 impl Limits {
+    #[must_use = "Use the caller-selected evaluation limits"]
     pub const fn new(max_bigint_bits: u64, max_string_units: usize) -> Self {
         Self {
             max_bigint_bits,
@@ -102,6 +104,8 @@ impl Limits {
 /// Number exponentiation is implementation-approximated for ordinary
 /// finite inputs. The caller chooses a backend, never a global setting.
 pub trait MathBackend {
+    /// # Errors
+    /// Returns an implementation-dependent result when this backend cannot establish an exact value.
     fn pow(&self, base: f64, exponent: f64) -> Eval<f64>;
 }
 
@@ -122,6 +126,7 @@ impl MathBackend for Native {
 }
 
 impl Primitive<'_> {
+    #[must_use = "Use the ECMAScript truthiness result"]
     pub fn truthy(self) -> bool {
         match self {
             Self::Undefined | Self::Null => false,
@@ -134,6 +139,8 @@ impl Primitive<'_> {
     }
 
     /// Abstract ToNumber rejects BigInt. The Number constructor does not.
+    /// # Errors
+    /// Returns a TypeError for a BigInt or Symbol operand.
     pub fn to_number(self) -> Eval<f64> {
         Ok(match self {
             Self::Undefined => f64::NAN,
@@ -145,6 +152,8 @@ impl Primitive<'_> {
         })
     }
 
+    /// # Errors
+    /// Returns a TypeError for a Symbol operand.
     pub fn number_constructor(self) -> Eval<f64> {
         if let Self::BigInt(value) = self {
             return Ok(value.to_f64().unwrap_or(if value.is_negative() {
@@ -156,6 +165,8 @@ impl Primitive<'_> {
         self.to_number()
     }
 
+    /// # Errors
+    /// Returns a TypeError for a Symbol operand; the String constructor's descriptive-symbol operation is separate.
     pub fn to_string(self) -> Eval<JsString> {
         Ok(match self {
             Self::Undefined => JsString::from("undefined"),
@@ -169,6 +180,7 @@ impl Primitive<'_> {
         })
     }
 
+    #[must_use = "Use the ECMAScript typeof result"]
     pub const fn typeof_name(self) -> &'static str {
         match self {
             Self::Undefined => "undefined",
@@ -181,6 +193,8 @@ impl Primitive<'_> {
         }
     }
 
+    /// # Errors
+    /// Propagates primitive string conversion errors.
     pub fn to_property_key(self) -> Eval<PropertyKey> {
         match self {
             Self::Symbol(id) => Ok(PropertyKey::Symbol(id)),
@@ -195,6 +209,7 @@ pub enum PropertyKey {
     Symbol(SymbolId),
 }
 
+#[must_use = "Use strict equality rather than proof-fact identity"]
 pub fn strict_equal(left: Primitive<'_>, right: Primitive<'_>) -> bool {
     match (left, right) {
         (Primitive::Undefined, Primitive::Undefined) | (Primitive::Null, Primitive::Null) => true,
@@ -207,6 +222,7 @@ pub fn strict_equal(left: Primitive<'_>, right: Primitive<'_>) -> bool {
     }
 }
 
+#[must_use = "Use SameValue equality including signed zero and NaN"]
 pub fn same_value(left: Primitive<'_>, right: Primitive<'_>) -> bool {
     match (left, right) {
         (Primitive::Number(a), Primitive::Number(b)) => {
@@ -215,6 +231,7 @@ pub fn same_value(left: Primitive<'_>, right: Primitive<'_>) -> bool {
         _ => strict_equal(left, right),
     }
 }
+#[must_use = "Use SameValueZero equality"]
 pub fn same_value_zero(left: Primitive<'_>, right: Primitive<'_>) -> bool {
     strict_equal(left, right)
         || matches!((left,right),(Primitive::Number(a),Primitive::Number(b)) if a.is_nan() && b.is_nan())
@@ -247,6 +264,8 @@ fn bigint_number_order(integer: &BigInt, number: f64) -> Option<Ordering> {
 
 /// StringToBigInt. Invalid grammar is represented as None, not zero.
 /// A separate bound prevents untrusted input from allocating an unbounded BigInt.
+/// # Errors
+/// Returns a resource-limit failure if the input or result exceeds caller limits; invalid syntax returns Ok(None).
 pub fn string_to_bigint(text: JsStr<'_>, limits: Limits) -> Eval<Option<BigInt>> {
     if text.len_utf16() > limits.max_string_units {
         return Err(EvalError::ResourceLimit);
@@ -290,6 +309,8 @@ pub fn string_to_bigint(text: JsStr<'_>, limits: Limits) -> Eval<Option<BigInt>>
     Ok(Some(value))
 }
 
+/// # Errors
+/// Returns a resource-limit failure when parsing a StringToBigInt operand exceeds the supplied limits.
 pub fn abstract_equal(left: Primitive<'_>, right: Primitive<'_>, limits: Limits) -> Eval<bool> {
     use Primitive as P;
     Ok(match (left, right) {
@@ -312,6 +333,8 @@ pub fn abstract_equal(left: Primitive<'_>, right: Primitive<'_>, limits: Limits)
 
 /// IsLessThan after ToPrimitive. None is the ECMAScript unordered result,
 /// e.g. NaN or invalid StringToBigInt, not missing analysis evidence.
+/// # Errors
+/// Returns a TypeError for invalid numeric coercion (such as Symbol), or a resource-limit failure in StringToBigInt.
 pub fn compare(
     left: Primitive<'_>,
     right: Primitive<'_>,
@@ -356,6 +379,7 @@ pub enum BinaryOp {
 impl BinaryOp {
     /// Map an operator token at the parser boundary. Logical short-circuiting
     /// and reference operations must be evaluated by the caller.
+    #[must_use = "Use the recognized operator at the parser boundary"]
     pub fn from_token(token: &str) -> Option<Self> {
         Some(match token {
             "+" => Self::Add,
@@ -383,6 +407,8 @@ impl BinaryOp {
     }
 }
 
+/// # Errors
+/// Returns ECMAScript exceptions, implementation-dependent math results, or caller resource-limit failures.
 pub fn binary(
     op: BinaryOp,
     left: Primitive<'_>,
@@ -538,6 +564,7 @@ pub enum UnaryOp {
 impl UnaryOp {
     /// Map an operator token at the parser boundary. Logical short-circuiting
     /// and reference operations must be evaluated by the caller.
+    #[must_use = "Use the recognized operator at the parser boundary"]
     pub fn from_token(token: &str) -> Option<Self> {
         Some(match token {
             "+" => Self::Plus,
@@ -551,6 +578,8 @@ impl UnaryOp {
     }
 }
 
+/// # Errors
+/// Returns ECMAScript coercion exceptions or caller resource-limit failures.
 pub fn unary(op: UnaryOp, value: Primitive<'_>, limits: Limits) -> Eval<Value> {
     use UnaryOp as O;
     limits.check(value)?;
