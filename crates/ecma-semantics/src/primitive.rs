@@ -105,12 +105,23 @@ impl Limits {
     }
 }
 
-/// Number exponentiation is implementation-approximated for ordinary
-/// finite inputs. The caller chooses a backend, never a global setting.
+/// Caller-selected numeric behavior for implementation-dependent operations.
+/// No global engine setting is used. Decimal and radix inputs supplied to
+/// these methods are syntactically validated by the conversion layer.
 pub trait MathBackend {
     /// # Errors
     /// Returns an implementation-dependent result when this backend cannot establish an exact value.
     fn pow(&self, base: f64, exponent: f64) -> Eval<f64>;
+
+    /// Convert a validated decimal literal or integer prefix.
+    /// # Errors
+    /// Returns an implementation-dependent result when permitted rounding differs.
+    fn decimal(&self, literal: &str, rounding: number::DecimalRounding) -> Eval<f64>;
+
+    /// Convert a validated nonstandard radix integer (not a power of two or decimal).
+    /// # Errors
+    /// Returns an implementation-dependent result if the radix is not portable.
+    fn nonstandard_integer(&self, digits: &str, radix: u32) -> Eval<f64>;
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -119,6 +130,19 @@ impl MathBackend for Portable {
     fn pow(&self, base: f64, exponent: f64) -> Eval<f64> {
         number::js_number_exponentiate(base, exponent).ok_or(EvalError::ImplementationDependent)
     }
+
+    fn decimal(&self, literal: &str, rounding: number::DecimalRounding) -> Eval<f64> {
+        number::portable_decimal(literal, rounding)
+    }
+
+    fn nonstandard_integer(&self, digits: &str, _: u32) -> Eval<f64> {
+        // ECMA-262 permits implementation-approximated integers in these radices.
+        if digits.bytes().all(|byte| byte == b'0') {
+            Ok(0.0)
+        } else {
+            Err(EvalError::ImplementationDependent)
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -126,6 +150,14 @@ pub struct Native;
 impl MathBackend for Native {
     fn pow(&self, base: f64, exponent: f64) -> Eval<f64> {
         Ok(number::js_number_exponentiate(base, exponent).unwrap_or_else(|| base.powf(exponent)))
+    }
+
+    fn decimal(&self, literal: &str, _: number::DecimalRounding) -> Eval<f64> {
+        Ok(number::native_decimal(literal))
+    }
+
+    fn nonstandard_integer(&self, digits: &str, radix: u32) -> Eval<f64> {
+        Ok(number::native_radix_integer(digits, radix))
     }
 }
 
@@ -144,21 +176,21 @@ impl Primitive<'_> {
 
     /// Abstract `ToNumber` rejects `BigInt`. The Number constructor does not.
     /// # Errors
-    /// Returns a `TypeError` for a `BigInt` or Symbol operand.
-    pub fn to_number(self) -> Eval<f64> {
+    /// Returns a `TypeError` for a `BigInt` or Symbol operand, or an implementation-dependent numeric conversion.
+    pub fn to_number(self, backend: &impl MathBackend) -> Eval<f64> {
         Ok(match self {
             Self::Undefined => f64::NAN,
             Self::Null => 0.0,
             Self::Boolean(value) => f64::from(u8::from(value)),
             Self::Number(value) => value,
-            Self::String(value) => number::string_to_number(value),
+            Self::String(value) => number::string_to_number(value, backend)?,
             Self::BigInt(_) | Self::Symbol(_) => return Err(EvalError::Throws(JsError::TypeError)),
         })
     }
 
     /// # Errors
-    /// Returns a `TypeError` for a Symbol operand.
-    pub fn number_constructor(self) -> Eval<f64> {
+    /// Returns a `TypeError` for a Symbol operand or an implementation-dependent numeric conversion.
+    pub fn number_constructor(self, backend: &impl MathBackend) -> Eval<f64> {
         if let Self::BigInt(value) = self {
             return Ok(value.to_f64().unwrap_or_else(|| {
                 if value.is_negative() {
@@ -168,7 +200,7 @@ impl Primitive<'_> {
                 }
             }));
         }
-        self.to_number()
+        self.to_number(backend)
     }
 
     /// # Errors
@@ -317,15 +349,26 @@ pub fn string_to_bigint(text: JsStr<'_>, limits: Limits) -> Eval<Option<BigInt>>
 
 /// # Errors
 /// Returns a resource-limit failure when parsing a `StringToBigInt` operand exceeds the supplied limits.
-pub fn abstract_equal(left: Primitive<'_>, right: Primitive<'_>, limits: Limits) -> Eval<bool> {
+pub fn abstract_equal(
+    left: Primitive<'_>,
+    right: Primitive<'_>,
+    backend: &impl MathBackend,
+    limits: Limits,
+) -> Eval<bool> {
     use Primitive as P;
+    limits.check(left)?;
+    limits.check(right)?;
     Ok(match (left, right) {
         (P::Null | P::Undefined, P::Null | P::Undefined) => true,
         (P::Boolean(a), P::Boolean(b)) => a == b,
-        (P::Boolean(a), other) => abstract_equal(P::Number(f64::from(u8::from(a))), other, limits)?,
-        (other, P::Boolean(b)) => abstract_equal(other, P::Number(f64::from(u8::from(b))), limits)?,
+        (P::Boolean(a), other) => {
+            abstract_equal(P::Number(f64::from(u8::from(a))), other, backend, limits)?
+        }
+        (other, P::Boolean(b)) => {
+            abstract_equal(other, P::Number(f64::from(u8::from(b))), backend, limits)?
+        }
         (P::Number(a), P::String(b)) | (P::String(b), P::Number(a)) => {
-            number::js_number_equal(a, number::string_to_number(b))
+            number::js_number_equal(a, number::string_to_number(b, backend)?)
         }
         (P::BigInt(a), P::Number(b)) | (P::Number(b), P::BigInt(a)) => {
             bigint_number_order(a, b) == Some(Ordering::Equal)
@@ -344,17 +387,22 @@ pub fn abstract_equal(left: Primitive<'_>, right: Primitive<'_>, limits: Limits)
 pub fn compare(
     left: Primitive<'_>,
     right: Primitive<'_>,
+    backend: &impl MathBackend,
     limits: Limits,
 ) -> Eval<Option<Ordering>> {
     use Primitive as P;
+    limits.check(left)?;
+    limits.check(right)?;
     Ok(match (left, right) {
         (P::String(a), P::String(b)) => Some(a.cmp(&b)),
         (P::BigInt(a), P::BigInt(b)) => Some(a.cmp(b)),
         (P::BigInt(a), P::String(b)) => string_to_bigint(b, limits)?.map(|b| a.cmp(&b)),
         (P::String(a), P::BigInt(b)) => string_to_bigint(a, limits)?.map(|a| a.cmp(b)),
-        (P::BigInt(a), other) => bigint_number_order(a, other.to_number()?),
-        (other, P::BigInt(b)) => bigint_number_order(b, other.to_number()?).map(Ordering::reverse),
-        (a, b) => a.to_number()?.partial_cmp(&b.to_number()?),
+        (P::BigInt(a), other) => bigint_number_order(a, other.to_number(backend)?),
+        (other, P::BigInt(b)) => {
+            bigint_number_order(b, other.to_number(backend)?).map(Ordering::reverse)
+        }
+        (a, b) => a.to_number(backend)?.partial_cmp(&b.to_number(backend)?),
     })
 }
 
@@ -429,10 +477,18 @@ pub fn binary(
     match op {
         O::StrictEq => return Ok(Value::Boolean(strict_equal(left, right))),
         O::StrictNe => return Ok(Value::Boolean(!strict_equal(left, right))),
-        O::Eq => return Ok(Value::Boolean(abstract_equal(left, right, limits)?)),
-        O::Ne => return Ok(Value::Boolean(!abstract_equal(left, right, limits)?)),
+        O::Eq => {
+            return Ok(Value::Boolean(abstract_equal(
+                left, right, backend, limits,
+            )?));
+        }
+        O::Ne => {
+            return Ok(Value::Boolean(!abstract_equal(
+                left, right, backend, limits,
+            )?));
+        }
         O::Lt | O::Le | O::Gt | O::Ge => {
-            let order = compare(left, right, limits)?;
+            let order = compare(left, right, backend, limits)?;
             return Ok(Value::Boolean(order.is_some_and(|order| match op {
                 O::Lt => order.is_lt(),
                 O::Le => order.is_le(),
@@ -455,8 +511,8 @@ pub fn binary(
     if let (P::BigInt(a), P::BigInt(b)) = (left, right) {
         return bigint_binary(op, a, b, limits);
     }
-    let a = left.to_number()?;
-    let b = right.to_number()?;
+    let a = left.to_number(backend)?;
+    let b = right.to_number(backend)?;
     let result = match op {
         O::Add => a + b,
         O::Subtract => a - b,
@@ -586,14 +642,19 @@ impl UnaryOp {
 
 /// # Errors
 /// Returns ECMAScript coercion exceptions or caller resource-limit failures.
-pub fn unary(op: UnaryOp, value: Primitive<'_>, limits: Limits) -> Eval<Value> {
+pub fn unary(
+    op: UnaryOp,
+    value: Primitive<'_>,
+    backend: &impl MathBackend,
+    limits: Limits,
+) -> Eval<Value> {
     use UnaryOp as O;
     limits.check(value)?;
     match op {
         O::Not => Ok(Value::Boolean(!value.truthy())),
         O::Void => Ok(Value::Undefined),
         O::Typeof => Ok(Value::String(JsString::from(value.typeof_name()))),
-        O::Plus => Ok(Value::Number(value.to_number()?)),
+        O::Plus => Ok(Value::Number(value.to_number(backend)?)),
         O::Minus | O::BitNot => {
             if let Primitive::BigInt(value) = value {
                 if value.bits() > limits.max_bigint_bits {
@@ -601,7 +662,7 @@ pub fn unary(op: UnaryOp, value: Primitive<'_>, limits: Limits) -> Eval<Value> {
                 }
                 return limits.bigint(if op == O::Minus { -value } else { !value });
             }
-            let number = value.to_number()?;
+            let number = value.to_number(backend)?;
             Ok(Value::Number(if op == O::Minus {
                 -number
             } else {

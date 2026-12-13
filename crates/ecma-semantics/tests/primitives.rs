@@ -39,7 +39,7 @@ fn number_grammar_and_rounding() {
         ("1_0", f64::NAN),
         ("1e", f64::NAN),
     ] {
-        let actual = number::string_to_number(JsStr::from_utf8(input));
+        let actual = number::string_to_number(JsStr::from_utf8(input), &Native).unwrap_or(f64::NAN);
         assert!(
             if expected.is_nan() {
                 actual.is_nan()
@@ -50,7 +50,7 @@ fn number_grammar_and_rounding() {
         );
     }
     let lone = JsString::from_utf16([0xd800]);
-    assert!(number::string_to_number(lone.view()).is_nan());
+    assert!(number::string_to_number(lone.view(), &Portable).is_ok_and(f64::is_nan));
     assert_eq!(number::number_to_string(-0.0), "0");
     assert_eq!(number::number_to_string(1e21), "1e+21");
 }
@@ -58,9 +58,14 @@ fn number_grammar_and_rounding() {
 #[test]
 fn equality_modes_and_exact_bigint_comparison() -> Eval<()> {
     assert!(!strict_equal(P::Boolean(true), P::Number(1.0)));
-    assert!(abstract_equal(P::Boolean(true), P::Number(1.0), LIMITS)?);
-    assert!(!abstract_equal(P::Null, P::Number(0.0), LIMITS)?);
-    assert!(abstract_equal(P::Null, P::Undefined, LIMITS)?);
+    assert!(abstract_equal(
+        P::Boolean(true),
+        P::Number(1.0),
+        &Portable,
+        LIMITS
+    )?);
+    assert!(!abstract_equal(P::Null, P::Number(0.0), &Portable, LIMITS)?);
+    assert!(abstract_equal(P::Null, P::Undefined, &Portable, LIMITS)?);
     assert!(strict_equal(P::Number(-0.0), P::Number(0.0)));
     assert!(!same_value(P::Number(-0.0), P::Number(0.0)));
     assert!(same_value_zero(P::Number(-0.0), P::Number(0.0)));
@@ -71,6 +76,7 @@ fn equality_modes_and_exact_bigint_comparison() -> Eval<()> {
         compare(
             P::BigInt(&large),
             P::Number(9_007_199_254_740_992.0),
+            &Portable,
             LIMITS
         )?,
         Some(Ordering::Greater)
@@ -78,17 +84,20 @@ fn equality_modes_and_exact_bigint_comparison() -> Eval<()> {
     assert!(!abstract_equal(
         P::BigInt(&large),
         P::Number(9_007_199_254_740_992.0),
+        &Portable,
         LIMITS
     )?);
     assert!(abstract_equal(
         P::BigInt(&large),
         P::String(JsStr::from_utf8("9007199254740993")),
+        &Portable,
         LIMITS
     )?);
     assert_eq!(
         compare(
             P::BigInt(&large),
             P::String(JsStr::from_utf8("1.5")),
+            &Portable,
             LIMITS
         )?,
         None
@@ -154,7 +163,7 @@ fn arithmetic_types_and_backend_policy() {
         Err(EvalError::Throws(JsError::RangeError))
     ));
     assert!(matches!(
-        unary(UnaryOp::Plus, P::BigInt(&big), LIMITS),
+        unary(UnaryOp::Plus, P::BigInt(&big), &Portable, LIMITS),
         Err(EvalError::Throws(JsError::TypeError))
     ));
     assert!(matches!(
@@ -205,7 +214,10 @@ fn string_intrinsics_preserve_surrogates_and_distinguish_errors() -> Eval<()> {
         None
     );
     assert_eq!(
-        number::canonical_numeric_index(JsStr::from_utf8("-0")).map(f64::to_bits),
+        number::canonical_numeric_index(JsStr::from_utf8("-0"), &Portable)
+            .ok()
+            .flatten()
+            .map(f64::to_bits),
         Some((-0.0f64).to_bits())
     );
     Ok(())
