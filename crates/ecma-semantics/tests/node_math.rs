@@ -7,7 +7,9 @@ use std::{
     process::{Command, Stdio},
 };
 
-use ecma_semantics::{EvalError, Native, Portable, Primitive, math::Function};
+use ecma_semantics::{
+    EvalError, JsError, Native, Portable, Primitive, formatting::DecimalFormat, math::Function,
+};
 
 const UNARY: &[&str] = &[
     "abs", "ceil", "floor", "trunc", "round", "sign", "sqrt", "fround", "f16round", "clz32",
@@ -33,6 +35,11 @@ function encode(value) {
 const rows = fs.readFileSync(0, 'utf8').trimEnd().split('\n');
 const results = rows.map(row => {
     const [name, ...args] = row.split(' ');
+    if (name.startsWith('to')) {
+        const [value, count] = args.map(decode);
+        try { return value[name](count); }
+        catch (error) { return 'throws:' + error.name; }
+    }
     const fn = Math[name];
     if (typeof fn !== 'function') return 'unsupported';
     return encode(fn(...args.map(decode)));
@@ -52,36 +59,38 @@ const fn next_bits(state: &mut u64) -> u64 {
     *state
 }
 
+const BOUNDARIES: [f64; 27] = [
+    0.0,
+    -0.0,
+    f64::NAN,
+    f64::INFINITY,
+    f64::NEG_INFINITY,
+    f64::MAX,
+    f64::MIN,
+    f64::MIN_POSITIVE,
+    -f64::MIN_POSITIVE,
+    f64::from_bits(1),
+    -f64::from_bits(1),
+    0.5,
+    0.5_f64.next_down(),
+    0.5_f64.next_up(),
+    -0.5,
+    1.0,
+    1.0_f64.next_down(),
+    1.0_f64.next_up(),
+    -1.0,
+    2.0,
+    -2.0,
+    65504.0,
+    65520.0,
+    65520.0_f64.next_down(),
+    4_294_967_295.0,
+    4_294_967_296.0,
+    9_007_199_254_740_992.0,
+];
+
 fn corpus() -> Vec<Case> {
-    let boundaries = [
-        0.0,
-        -0.0,
-        f64::NAN,
-        f64::INFINITY,
-        f64::NEG_INFINITY,
-        f64::MAX,
-        f64::MIN,
-        f64::MIN_POSITIVE,
-        -f64::MIN_POSITIVE,
-        f64::from_bits(1),
-        -f64::from_bits(1),
-        0.5,
-        0.5_f64.next_down(),
-        0.5_f64.next_up(),
-        -0.5,
-        1.0,
-        1.0_f64.next_down(),
-        1.0_f64.next_up(),
-        -1.0,
-        2.0,
-        -2.0,
-        65504.0,
-        65520.0,
-        65520.0_f64.next_down(),
-        4_294_967_295.0,
-        4_294_967_296.0,
-        9_007_199_254_740_992.0,
-    ];
+    let boundaries = BOUNDARIES;
     let mut cases = Vec::new();
     let mut seed = 0xbebc_1234_5678_9abc;
     for &name in UNARY {
@@ -227,5 +236,84 @@ fn portable_math_matches_node_and_native_differences_are_measured()
             stats.exact, stats.approximate, stats.native_differences
         );
     }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires pinned Node; semantic CI invokes explicitly"]
+fn decimal_formatting_matches_node() -> Result<(), Box<dyn std::error::Error>> {
+    let mut seed = 0x7fed_abcd_1243_9876;
+    let values = BOUNDARIES
+        .into_iter()
+        .chain([
+            1e-6,
+            1e-6_f64.next_down(),
+            1e-7,
+            1e21,
+            1e21_f64.next_down(),
+            9.999,
+            2.55,
+            1.25,
+            0.125,
+        ])
+        .chain((0..1024).map(|_| f64::from_bits(next_bits(&mut seed))))
+        .collect::<Vec<_>>();
+    let counts = [
+        None,
+        Some(-1.0),
+        Some(0.0),
+        Some(1.0),
+        Some(2.0),
+        Some(6.0),
+        Some(17.0),
+        Some(50.0),
+        Some(100.0),
+        Some(101.0),
+        Some(f64::NAN),
+        Some(f64::INFINITY),
+    ];
+    let cases = ["toFixed", "toExponential", "toPrecision"]
+        .into_iter()
+        .flat_map(|name| {
+            values.iter().flat_map(move |&value| {
+                counts.into_iter().map(move |count| {
+                    let arguments = core::iter::once(value).chain(count).collect();
+                    Case { name, arguments }
+                })
+            })
+        })
+        .collect::<Vec<_>>();
+    let results = query_node(&cases)?;
+    assert_eq!(results.len(), cases.len());
+    for (case, expected) in cases.iter().zip(&results) {
+        let method = match case.name {
+            "toFixed" => DecimalFormat::Fixed,
+            "toExponential" => DecimalFormat::Exponential,
+            _ => DecimalFormat::Precision,
+        };
+        let count = case
+            .arguments
+            .get(1)
+            .map_or(Primitive::Undefined, |&value| Primitive::Number(value));
+        let result = method.call(case.arguments[0], count, &Portable);
+        if expected == "throws:RangeError" {
+            assert_eq!(
+                result,
+                Err(EvalError::Throws(JsError::RangeError)),
+                "{} {:?}",
+                case.name,
+                case.arguments
+            );
+        } else {
+            assert_eq!(
+                result.as_deref(),
+                Ok(expected.as_str()),
+                "{} {:?}",
+                case.name,
+                case.arguments
+            );
+        }
+    }
+    println!("{} decimal formatting invocations", cases.len());
     Ok(())
 }

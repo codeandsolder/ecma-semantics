@@ -12,7 +12,7 @@ object coercion hooks, execute JavaScript, or establish that a builtin is pristi
   and well-formed conversion. No dependencies.
 - `ecma-semantics`: exact primitive arithmetic and bitwise operations,
   coercions, equality/ordering, BigInt operations, complete and prefix number parsing,
-  property-key classification, exact Math operations, direct binary16 conversion,
+  property-key classification, exact decimal Number formatting (fixed, precision, exponential), exact Math operations, direct binary16 conversion,
   streaming exact sumPrecise, selected String intrinsics, URI-component
   decoding and JSON string quoting. Implementation-dependent Math operations and
   numeric parsing share explicitly selected portable/native backends. Unknown results,
@@ -32,7 +32,7 @@ boxing, heap storage and source rewriting belong to the consumer.
 
 The API is experimental. This is the initial foundation, not a complete
 ECMAScript standard library: Unicode data/case/normalization, broader String builtins,
-nondecimal formatting, remaining typed-array
+general nondecimal formatting, remaining typed-array
 conversions, versioned engine math and end-to-end conformance
 remain work items. Resource limits currently bound primitive binary/unary
 evaluation and BigInt parsing; standalone conversion and string functions are
@@ -64,7 +64,7 @@ cargo test --locked -p ecma-semantics --test node_math -- --ignored --nocapture
 ```
 
 Shared CI also runs this differential suite with a pinned Node release.
-The deterministic corpus covers binary64 boundaries and sampled bit patterns,
+The deterministic corpus checks decimal Number formatting and covers binary64 boundaries and sampled bit patterns,
 including values densely sampled in bounded transcendental domains. A mismatch
 in a portable result is a test failure; native approximation discrepancies are
 reported per operation, not treated as failures. NaNs are compared by category,
