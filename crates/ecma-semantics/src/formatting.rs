@@ -1,5 +1,7 @@
-//! ECMA-262 Number.prototype decimal formatting. The decimal expansion
-//! of a finite binary64 value is exact and bounded, even for subnormals.
+//! ECMA-262 decimal Number formatting.
+//!
+//! The decimal expansion of a finite binary64 value is exact and bounded,
+//! even for subnormals.
 //! Round that expansion once; formatting an already-rounded float or its
 //! shortest representation would lose information.
 use crate::{Eval, EvalError, JsError, MathBackend, Primitive, number};
@@ -12,11 +14,22 @@ pub enum DecimalFormat {
 }
 
 impl DecimalFormat {
+    /// Resolve a standard Number method name, not a runtime property read.
+    #[must_use = "Use the recognized decimal formatting operation"]
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "toFixed" => Some(Self::Fixed),
+            "toExponential" => Some(Self::Exponential),
+            "toPrecision" => Some(Self::Precision),
+            _ => None,
+        }
+    }
+
     /// Format an unboxed Number receiver. The caller establishes builtin
     /// identity and evaluates arguments; this method coerces the first argument.
     ///
     /// # Errors
-    /// Propagates argument coercion errors and the method-specific RangeError.
+    /// Propagates argument coercion errors and the method-specific `RangeError`.
     pub fn call(
         self,
         value: f64,
@@ -45,7 +58,7 @@ impl DecimalFormat {
         let magnitude = value.abs();
         if self == Self::Exponential && omitted {
             let decimal = Decimal::shortest(magnitude)?;
-            return Ok(format!("{sign}{}", scientific(decimal)));
+            return Ok(format!("{sign}{}", scientific(&decimal)));
         }
         let decimal = Decimal::exact(magnitude);
         let text = match self {
@@ -54,11 +67,11 @@ impl DecimalFormat {
                 let point = digit_count(&digits) - count;
                 fixed(&digits, point)
             }
-            Self::Exponential => scientific(decimal.round_significant(count + 1)),
+            Self::Exponential => scientific(&decimal.round_significant(count + 1)),
             Self::Precision => {
                 let rounded = decimal.round_significant(count);
                 if rounded.exponent < -6 || rounded.exponent >= count {
-                    scientific(rounded)
+                    scientific(&rounded)
                 } else {
                     fixed(&rounded.digits, rounded.exponent + 1)
                 }
@@ -199,7 +212,7 @@ fn fixed(digits: &str, point: i32) -> String {
     format!("{}.{}", &digits[..point], &digits[point..])
 }
 
-fn scientific(decimal: Decimal) -> String {
+fn scientific(decimal: &Decimal) -> String {
     let significand = fixed(&decimal.digits, 1);
     format!("{significand}e{:+}", decimal.exponent)
 }

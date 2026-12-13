@@ -286,11 +286,8 @@ fn decimal_formatting_matches_node() -> Result<(), Box<dyn std::error::Error>> {
     let results = query_node(&cases)?;
     assert_eq!(results.len(), cases.len());
     for (case, expected) in cases.iter().zip(&results) {
-        let method = match case.name {
-            "toFixed" => DecimalFormat::Fixed,
-            "toExponential" => DecimalFormat::Exponential,
-            _ => DecimalFormat::Precision,
-        };
+        let method =
+            DecimalFormat::from_name(case.name).ok_or_else(|| io::Error::other(case.name))?;
         let count = case
             .arguments
             .get(1)
