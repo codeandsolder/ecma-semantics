@@ -7,7 +7,7 @@ use ecma_semantics::{
 
 const LIMITS: Limits = Limits::new(4096, 4096);
 
-fn num(result: &Eval<Value>) -> Option<u64> {
+const fn num(result: &Eval<Value>) -> Option<u64> {
     match result {
         Ok(Value::Number(n)) => Some(n.to_bits()),
         _ => None,
