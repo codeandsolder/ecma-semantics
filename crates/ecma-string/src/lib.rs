@@ -204,15 +204,7 @@ impl<'a> JsStr<'a> {
 
     #[must_use = "Use the code point starting at the requested code-unit position"]
     pub fn code_point_at(self, index: usize) -> Option<u32> {
-        let mut units = self.units().skip(index);
-        let first = u32::from(units.next()?);
-        if high(first)
-            && let Some(second) = units.next().map(u32::from)
-            && low(second)
-        {
-            return Some(0x0001_0000 + ((first - 0xd800) << 10) + second - 0xdc00);
-        }
-        Some(first)
+        code_point_from_units(self.units().skip(index))
     }
 
     /// Slice by UTF-16 units. Out-of-bounds ranges return `None`.
@@ -269,9 +261,34 @@ impl<'a> JsStr<'a> {
         }
         let pattern: Vec<_> = needle.units().collect();
         UnitPattern::new(&pattern)
-            .matches(self.units().skip(start))
+            .matches(self.units().skip(start), false)
             .next()
             .map(|offset| start + offset)
+    }
+
+    /// Find the last match whose starting UTF-16 index is at most `start`.
+    #[must_use = "Use the last matching UTF-16 position"]
+    pub fn rfind(self, needle: JsStr<'_>, start: usize) -> Option<usize> {
+        let start = start.min(self.len_utf16());
+        if needle.is_empty() {
+            return Some(start);
+        }
+        let end = start
+            .saturating_add(needle.len_utf16())
+            .min(self.len_utf16());
+        if needle.len_utf16() > end {
+            return None;
+        }
+        if self.is_ascii() {
+            if !needle.is_ascii() {
+                return None;
+            }
+            return self.as_utf8()?.get(..end)?.rfind(needle.as_utf8()?);
+        }
+        let pattern = needle.units().collect::<Vec<_>>();
+        UnitPattern::new(&pattern)
+            .matches(self.units().take(end), true)
+            .last()
     }
 
     #[must_use = "The returned string replaces each lone surrogate"]
@@ -287,7 +304,7 @@ impl<'a> JsStr<'a> {
     }
 }
 
-/// A reusable prefix automaton for non-overlapping UTF-16 matches.
+/// A reusable UTF-16 prefix automaton.
 struct UnitPattern<'a> {
     units: &'a [u16],
     prefix: Vec<usize>,
@@ -309,7 +326,11 @@ impl<'a> UnitPattern<'a> {
         Self { units, prefix }
     }
 
-    fn matches(&self, haystack: impl Iterator<Item = u16>) -> impl Iterator<Item = usize> {
+    fn matches(
+        &self,
+        haystack: impl Iterator<Item = u16>,
+        overlapping: bool,
+    ) -> impl Iterator<Item = usize> {
         let mut haystack = haystack.enumerate();
         let mut matched = 0;
         core::iter::from_fn(move || {
@@ -324,7 +345,11 @@ impl<'a> UnitPattern<'a> {
                     matched += 1;
                 }
                 if matched == self.units.len() {
-                    matched = 0;
+                    matched = if overlapping {
+                        self.prefix[matched - 1]
+                    } else {
+                        0
+                    };
                     return Some(index + 1 - self.units.len());
                 }
             }
@@ -341,9 +366,133 @@ pub fn find_units(haystack: &[u16], needle: &[u16], start: usize) -> Option<usiz
         return Some(start);
     }
     UnitPattern::new(needle)
-        .matches(haystack[start..].iter().copied())
+        .matches(haystack[start..].iter().copied(), false)
         .next()
         .map(|offset| start + offset)
+}
+
+/// Last UTF-16 match in a caller-cached snapshot, including overlapping matches.
+#[must_use = "Use the last matching UTF-16 position"]
+pub fn rfind_units(haystack: &[u16], needle: &[u16], start: usize) -> Option<usize> {
+    let start = start.min(haystack.len());
+    if needle.is_empty() {
+        return Some(start);
+    }
+    let end = start.saturating_add(needle.len()).min(haystack.len());
+    UnitPattern::new(needle)
+        .matches(haystack[..end].iter().copied(), true)
+        .last()
+}
+
+fn code_point_from_units(mut units: impl Iterator<Item = u16>) -> Option<u32> {
+    let first = u32::from(units.next()?);
+    if high(first)
+        && let Some(second) = units.next().map(u32::from)
+        && low(second)
+    {
+        return Some(0x0001_0000 + ((first - 0xd800) << 10) + second - 0xdc00);
+    }
+    Some(first)
+}
+
+/// Borrow either canonical WTF-8 text or a caller-cached UTF-16 snapshot.
+///
+/// Numeric indexing uses the same unit domain in both representations;
+/// a snapshot avoids rescanning a multibyte string on repeated reads.
+#[derive(Clone, Copy, Debug)]
+pub enum UnitView<'a> {
+    Text(JsStr<'a>),
+    Snapshot(&'a [u16]),
+}
+
+impl<'a> From<JsStr<'a>> for UnitView<'a> {
+    fn from(text: JsStr<'a>) -> Self {
+        Self::Text(text)
+    }
+}
+
+impl<'a> From<&'a [u16]> for UnitView<'a> {
+    fn from(units: &'a [u16]) -> Self {
+        Self::Snapshot(units)
+    }
+}
+
+impl UnitView<'_> {
+    #[must_use = "Use the UTF-16 length"]
+    pub const fn len_utf16(self) -> usize {
+        match self {
+            Self::Text(text) => text.len_utf16(),
+            Self::Snapshot(units) => units.len(),
+        }
+    }
+
+    #[must_use = "Check whether the unit view is empty"]
+    pub const fn is_empty(self) -> bool {
+        self.len_utf16() == 0
+    }
+
+    #[must_use = "Use the requested unit"]
+    pub fn unit_at(self, index: usize) -> Option<u16> {
+        match self {
+            Self::Text(text) => text.unit_at(index),
+            Self::Snapshot(units) => units.get(index).copied(),
+        }
+    }
+
+    #[must_use = "Use the code point beginning at the requested unit"]
+    pub fn code_point_at(self, index: usize) -> Option<u32> {
+        match self {
+            Self::Text(text) => text.code_point_at(index),
+            Self::Snapshot(units) => code_point_from_units(units.get(index..)?.iter().copied()),
+        }
+    }
+
+    #[must_use = "Use the exact slice if in bounds"]
+    pub fn slice(self, range: Range<usize>) -> Option<JsString> {
+        match self {
+            Self::Text(text) => text.slice(range),
+            Self::Snapshot(units) => Some(JsString::from_utf16(units.get(range)?.iter().copied())),
+        }
+    }
+
+    #[must_use = "Use the first matching UTF-16 position"]
+    pub fn find(self, needle: JsStr<'_>, start: usize) -> Option<usize> {
+        match self {
+            Self::Text(text) => text.find(needle, start),
+            Self::Snapshot(units) => find_units(units, &needle.units().collect::<Vec<_>>(), start),
+        }
+    }
+
+    #[must_use = "Use the last matching UTF-16 position"]
+    pub fn rfind(self, needle: JsStr<'_>, start: usize) -> Option<usize> {
+        match self {
+            Self::Text(text) => text.rfind(needle, start),
+            Self::Snapshot(units) => rfind_units(units, &needle.units().collect::<Vec<_>>(), start),
+        }
+    }
+
+    #[must_use = "Use the exact code-unit match"]
+    pub fn matches_at(self, needle: JsStr<'_>, start: usize) -> bool {
+        let Some(end) = start.checked_add(needle.len_utf16()) else {
+            return false;
+        };
+        if end > self.len_utf16() {
+            return false;
+        }
+        match self {
+            Self::Text(text) if text.is_ascii() => text
+                .as_utf8()
+                .and_then(|text| text.get(start..end))
+                .zip(needle.as_utf8())
+                .is_some_and(|(text, needle)| text == needle),
+            Self::Text(text) => text
+                .units()
+                .skip(start)
+                .take(needle.len_utf16())
+                .eq(needle.units()),
+            Self::Snapshot(units) => units[start..end].iter().copied().eq(needle.units()),
+        }
+    }
 }
 
 /// Split on a primitive string separator, including surrogate halves and
@@ -373,7 +522,7 @@ pub fn split(text: JsStr<'_>, separator: JsStr<'_>, limit: u32) -> Vec<JsString>
     let pattern = UnitPattern::new(&separator);
     let mut previous = 0;
     let mut result = Vec::new();
-    for index in pattern.matches(units.iter().copied()) {
+    for index in pattern.matches(units.iter().copied(), false) {
         result.push(JsString::from_utf16(units[previous..index].iter().copied()));
         if result.len() == limit {
             return result;

@@ -9,11 +9,11 @@ object coercion hooks, execute JavaScript, or establish that a builtin is pristi
 
 - `ecma-string`: checked borrowed views and owned canonical WTF-8 strings;
   UTF-16 length, indexing, slicing, iteration, comparison, search, concatenation
-  and well-formed conversion. No dependencies.
+  and well-formed conversion. Borrowed UnitView accepts either canonical text or a cached UTF-16 snapshot; reverse search preserves overlapping matches. No dependencies.
 - `ecma-semantics`: exact primitive arithmetic and bitwise operations,
   coercions, equality/ordering, BigInt operations, complete and prefix number parsing,
   property-key classification, exact decimal Number formatting (fixed, precision, exponential), exact Math operations, direct binary16 conversion,
-  streaming exact sumPrecise, selected String intrinsics, URI-component
+  streaming exact sumPrecise, shared String indexing, slicing, substring/substr, forward/reverse search, prefix/suffix tests, code-point construction, URI-component
   decoding and JSON string quoting. Implementation-dependent Math operations and
   numeric parsing share explicitly selected portable/native backends. Unknown results,
   JavaScript exceptions and resource limits are distinct.
