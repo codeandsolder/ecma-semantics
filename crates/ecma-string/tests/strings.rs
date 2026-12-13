@@ -55,7 +55,9 @@ fn unit_operations_do_not_use_scalar_boundaries() {
     assert_eq!(view.find(low.view(), 3), None);
     assert_eq!(view.slice(4..4), Some(JsString::new()));
     assert_eq!(view.slice(5..5), None);
-    assert!(JsString::from("😀") < JsString::from("\u{e000}"));
+    let supplementary = JsString::from("😀");
+    let private_use = JsString::from("\u{e000}");
+    assert!(supplementary < private_use);
     assert_eq!(low.view().to_well_formed(), JsString::from("�"));
 }
 
@@ -141,7 +143,10 @@ fn split_and_search_observe_nonoverlapping_unit_sequences() {
         split(text.view(), JsStr::from_utf8(""), 2),
         [JsString::from("a"), JsString::from_utf16([0xd83d])]
     );
-    assert!(split(JsStr::from_utf8(""), JsStr::from_utf8(""), u32::MAX).is_empty());
+    assert_eq!(
+        split(JsStr::from_utf8(""), JsStr::from_utf8(""), u32::MAX),
+        Vec::<JsString>::new()
+    );
     assert_eq!(
         split(JsStr::from_utf8(""), JsStr::from_utf8("x"), u32::MAX),
         [JsString::new()]
