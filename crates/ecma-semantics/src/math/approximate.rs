@@ -26,7 +26,7 @@ pub enum ApproxUnary {
 
 impl ApproxUnary {
     fn exact(self, value: f64) -> Option<f64> {
-        use Self as O;
+        use ApproxUnary as O;
         if value.is_nan() {
             return Some(value);
         }
